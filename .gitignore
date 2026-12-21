@@ -1,0 +1,14 @@
+/build/
+/dist/
+.DS_Store
+.swiftpm/
+.build/
+*.gguf*
+*.wav
+*.aiff
+*.p12
+*.p8
+.env*
+xcuserdata/
+/.build.noindex/
+/.dist.noindex/

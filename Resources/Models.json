@@ -1,0 +1,44 @@
+[
+  {
+    "name": "Cohere Transcribe 2",
+    "file": "cohere-transcribe-2.0-Q8_0.gguf",
+    "size": 2352361856,
+    "digest": "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+    "url": "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/c5ee570b152bafdede71a08da15a10526d889209/cohere-transcribe-2.0-Q8_0.gguf"
+  },
+  {
+    "name": "Cohere Transcribe 2 Nano",
+    "file": "cohere-transcribe-2.0-nano-Q8_0.gguf",
+    "size": 527797280,
+    "digest": "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+    "url": "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/e964315c3683c5c767418452ccce0819f455ac11/cohere-transcribe-2.0-nano-Q8_0.gguf"
+  },
+  {
+    "name": "Whisper Medium",
+    "file": "whisper-medium-Q8_0.gguf",
+    "size": 831538144,
+    "digest": "09e6a65e7de377aa5b10bae24608bc6f8ca2ed04b3993ef10d4a02bcd9a82adf",
+    "url": "https://huggingface.co/handy-computer/whisper-medium-gguf/resolve/ec78f06fded51aa82cde751678b78f76f78c8b7f/whisper-medium-Q8_0.gguf"
+  },
+  {
+    "name": "Whisper Small",
+    "file": "whisper-small-Q8_0.gguf",
+    "size": 269751136,
+    "digest": "9b9c8811bbcc82a7766f0fb0925614bdacb0923b2cc630daeac17108b655b860",
+    "url": "https://huggingface.co/handy-computer/whisper-small-gguf/resolve/c0214bd34be9296695486f838e0142f900803159/whisper-small-Q8_0.gguf"
+  },
+  {
+    "name": "Whisper Large v3 Turbo",
+    "file": "whisper-large-v3-turbo-Q8_0.gguf",
+    "size": 886381728,
+    "digest": "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220",
+    "url": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/18ada752005f5fddef499256f9a458d0b37a203a/whisper-large-v3-turbo-Q8_0.gguf"
+  },
+  {
+    "name": "Whisper Large v3",
+    "file": "whisper-large-v3-Q8_0.gguf",
+    "size": 1668741440,
+    "digest": "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3",
+    "url": "https://huggingface.co/handy-computer/whisper-large-v3-gguf/resolve/e3e29bee6389c7da4a141406f07bb80ddac5337c/whisper-large-v3-Q8_0.gguf"
+  }
+]

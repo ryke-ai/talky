@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleIconFile</key><string>Talky.icns</string>
+<key>CFBundleName</key><string>Talky</string>
+<key>CFBundleIdentifier</key><string>local.talky.dictation</string>
+<key>CFBundleExecutable</key><string>Talky</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>1.6.1</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSMicrophoneUsageDescription</key><string>Talky nimmt dein Diktat beim Gedrückthalten auf und verarbeitet es lokal.</string>
+</dict></plist>
