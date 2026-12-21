@@ -4,11 +4,19 @@ import Carbon.HIToolbox
 final class Keys {
     private var poll: Timer?
 
+    // Arrow keys can carry the same .function flag as Fn. Check the
+    // specific hardware key instead of treating that flag as a key press.
+    static func fnDown(read: (CGKeyCode) -> Bool = {
+        CGEventSource.keyState(.hidSystemState, key: $0)
+    }) -> Bool {
+        read(CGKeyCode(kVK_Function))
+    }
+
     func install(_ app: Talky) {
         poll?.invalidate()
-        var previous = NSEvent.modifierFlags.contains(.function)
+        var previous = Keys.fnDown()
         let timer = Timer(timeInterval:0.025,repeats:true) { [weak app] _ in
-            let down = NSEvent.modifierFlags.contains(.function)
+            let down = Keys.fnDown()
             guard down != previous else { return }
             previous = down
             app?.press(down)
@@ -60,7 +68,7 @@ extension Talky {
                   !IsSecureEventInputEnabled(), CGPreflightPostEventAccess() else {
                 return
             }
-            if !NSEvent.modifierFlags.intersection([.command,.control,.option,.shift,.function]).isEmpty {
+            if Keys.fnDown() || !NSEvent.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty {
                 if attempts > 0 { self.paste(into:target,change:change,attempts:attempts-1) }
                 return
             }

@@ -238,6 +238,12 @@ if CommandLine.arguments.contains("--smoke-test") {
         precondition(item.url.scheme == "https" && item.url.host == "huggingface.co")
         precondition(item.size > 0 && item.digest.count == 64 && item.digest.allSatisfy(\.isHexDigit))
     }
+    // Virtual key codes 123–126 are left, right, down and up. Fn is 63.
+    for arrow in CGKeyCode(123)...CGKeyCode(126) {
+        precondition(!Keys.fnDown { $0 == arrow })
+    }
+    precondition(Keys.fnDown { $0 == 63 })
+    precondition(!Keys.fnDown { _ in false })
     let test = Talky()
     test.busy = true
     test.press(true)
