@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Talky
+Comment=Lokales Diktieren
+Exec=talky
+Icon=audio-input-microphone
+Terminal=false
+Categories=Utility;Accessibility;
