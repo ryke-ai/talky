@@ -8,19 +8,34 @@ extension Talky {
         refresh()
         choices = Model.installed
         if window == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: Preferences(app: self)))
-            window.title = "Talky"
-            window.titleVisibility = .hidden
-            window.titlebarAppearsTransparent = true
-            window.styleMask = [.titled, .closable, .fullSizeContentView]
-            window.isReleasedWhenClosed = false
-            window.isMovableByWindowBackground = true
-            window.animationBehavior = .none
-            window.center()
-            self.window = window
+            window = settingsWindow()
+            window?.center()
         }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// AppKit splits the window: unlike SwiftUI it keeps the sidebar at one width and never collapses it.
+    func settingsWindow() -> NSWindow {
+        let sidebar = NSHostingController(rootView: Sidebar(app: self))
+        let detail = NSHostingController(rootView: Detail(app: self))
+        detail.sceneBridgingOptions = .title
+        let split = NSSplitViewController()
+        let column = NSSplitViewItem(sidebarWithViewController: sidebar)
+        (column.minimumThickness, column.maximumThickness, column.canCollapse) = (200, 200, false)
+        split.addSplitViewItem(column)
+        split.addSplitViewItem(NSSplitViewItem(viewController: detail))
+        // The content is assigned after creation so the window takes the tab's name as its title.
+        let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.contentViewController = split
+        // An empty toolbar gives the window the tall title bar of System Settings.
+        window.toolbar = NSToolbar()
+        window.contentMinSize = NSSize(width: 720, height: 500)
+        window.contentMaxSize = NSSize(width: 720, height: CGFloat.greatestFiniteMagnitude)
+        window.setContentSize(NSSize(width: 720, height: 720))
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        return window
     }
 
     /// Shows the overlay at the bottom of the screen under the pointer.
@@ -75,13 +90,16 @@ extension Talky {
             target.activate()
             deliver(text, to: target)
         }
-        let window = NSPanel(contentViewController: NSHostingController(rootView: view))
-        window.styleMask = [.titled, .fullSizeContentView]
+        let content = NSHostingController(rootView: view)
+        let window = NSPanel(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+        window.contentViewController = content
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
         window.level = .floating
+        // Sized before centering, or the hidden title bar pushes the buttons out of the window.
+        window.setContentSize(content.view.fittingSize)
         window.center()
         review = window
         NSApp.activate(ignoringOtherApps: true)
@@ -116,13 +134,15 @@ struct Wave: View {
                 Capsule().frame(width: 2, height: max(2, meter.levels[i] * 0.62))
             }
         }
-        .foregroundStyle(LinearGradient(colors: [.mint, .white, .cyan], startPoint: .leading, endPoint: .trailing))
+        .frame(height: 16)
+        // Older levels fade out towards the leading edge.
+        .mask(LinearGradient(colors: [.black.opacity(0.3), .black], startPoint: .leading, endPoint: .trailing))
         .animation(.easeOut(duration: 0.09), value: meter.levels)
     }
 }
 
 struct HUD: View {
-    static let size = CGSize(width: 240, height: 42)
+    static let size = CGSize(width: 320, height: 42)
     static let copied = "Kopiert"
     @ObservedObject var app: Talky
     var body: some View {
@@ -130,20 +150,20 @@ struct HUD: View {
         HStack(spacing: 5) {
             if app.recording {
                 if app.editing || app.locked {
-                    Image(systemName: app.editing ? "wand.and.stars" : "lock.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.mint)
+                    Image(systemName: app.editing ? "wand.and.stars" : "lock.fill").font(.system(size: 8, weight: .bold)).opacity(0.6)
                 }
                 Wave(meter: app.meter)
             } else if compact {
                 Label("⌘V", systemImage: "checkmark").font(.system(size: 11, weight: .semibold))
             } else {
-                Text(app.message).font(.caption).lineLimit(1).padding(.horizontal, 10)
+                Text(app.message).font(.system(size: 11, weight: .medium)).lineLimit(1).padding(.horizontal, 12)
             }
         }
         .foregroundStyle(.white)
         .frame(width: compact ? 76 : nil, height: 24)
-        .background(.black.opacity(0.88), in: Capsule())
-        .overlay(Capsule().stroke(.white.opacity(0.15), lineWidth: 0.6))
-        .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
+        .background(.black.opacity(0.86), in: Capsule())
+        .overlay(Capsule().strokeBorder(.white.opacity(0.16), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
         .frame(width: Self.size.width, height: Self.size.height)
         .animation(.snappy(duration: 0.2), value: app.locked)
     }
@@ -151,95 +171,75 @@ struct HUD: View {
 
 // MARK: Building blocks
 
-struct Surface<Content: View>: View {
-    @ViewBuilder let content: () -> Content
+/// Keys as they appear on the keyboard.
+struct Keycaps: View {
+    let keys: [String]
+    init(_ keys: String...) { self.keys = keys }
     var body: some View {
-        VStack(spacing: 0, content: content)
-            .padding(.horizontal, 14)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 15))
-            .overlay(RoundedRectangle(cornerRadius: 15).stroke(.primary.opacity(0.08), lineWidth: 0.7))
+        HStack(spacing: 4) {
+            ForEach(keys.indices, id: \.self) { i in
+                Text(keys[i]).font(.system(size: 11, weight: .medium, design: .rounded)).foregroundStyle(.primary)
+                    .padding(.horizontal, 4).frame(minWidth: 24, minHeight: 22)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.14), lineWidth: 0.5))
+                    .shadow(color: .black.opacity(0.14), radius: 0.5, y: 1)
+            }
+        }
     }
 }
 
-struct Setting<Content: View>: View {
-    let name, symbol: String
-    let tint: Color
-    @ViewBuilder let content: () -> Content
-    init(_ name: String, _ symbol: String, _ tint: Color, @ViewBuilder content: @escaping () -> Content) {
-        (self.name, self.symbol, self.tint, self.content) = (name, symbol, tint, content)
+/// A quiet symbol button at the end of a row. The title is its tooltip and accessibility label.
+struct IconButton: View {
+    let title, symbol: String
+    let action: () -> Void
+    init(_ title: String, _ symbol: String, action: @escaping () -> Void) {
+        (self.title, self.symbol, self.action) = (title, symbol, action)
     }
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white).frame(width: 24, height: 24)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 7))
-            Text(name).fontWeight(.medium)
-            Spacer()
-            content().labelsHidden()
-        }.frame(minHeight: 46)
-    }
-}
-
-struct Keycap: View {
-    let key: String
-    init(_ key: String) { self.key = key }
-    var body: some View {
-        Text(key).font(.system(.body, design: .rounded).weight(.semibold))
-            .padding(.horizontal, 10).padding(.vertical, 4)
-            .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        Button(action: action) { Label(title, systemImage: symbol).labelStyle(.iconOnly).frame(width: 18, height: 18) }
+            .buttonStyle(.borderless).foregroundStyle(.secondary).help(title)
     }
 }
 
 // MARK: Settings
 
-struct Preferences: View {
+struct Sidebar: View {
     @ObservedObject var app: Talky
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 7) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
-                    Text("Talky").font(.system(size: 20, weight: .bold, design: .rounded))
-                }.padding(.bottom, 22).padding(.leading, 4)
-                ForEach(Tab.allCases, id: \.self, content: link)
-                Spacer()
-                Label("Auf diesem Mac", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary).padding(10)
-            }
-            .padding(.horizontal, 12).padding(.top, 48).padding(.bottom, 12)
-            .frame(width: 176).background(.ultraThinMaterial)
-            Divider()
-            VStack(alignment: .leading, spacing: 0) {
-                Text(app.tab.rawValue).font(.system(size: 24, weight: .bold))
-                    .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 18)
-                switch app.tab {
-                case .dictate: Dictation(app: app)
-                case .words: Words(app: app)
-                case .snippets: Snippets(app: app)
-                case .styles: Styles(app: app)
-                case .models: Library(app: app, downloads: app.downloads)
-                case .history: History(app: app)
-                case .general: General(app: app)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: .windowBackgroundColor))
+        List(selection: Binding<Tab?>(get: { app.tab }, set: { if let tab = $0 { app.tab = tab } })) {
+            Section { link(.dictate); link(.history) }
+            Section("Text") { link(.words); link(.snippets); link(.styles) }
+            Section("Talky") { link(.models); link(.general) }
         }
-        .frame(width: 644, height: 644)
-        .toggleStyle(.switch).controlSize(.small)
+        .safeAreaInset(edge: .bottom) {
+            Label("Auf diesem Mac", systemImage: "lock.fill").font(.caption).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 16)
+        }
     }
 
     func link(_ tab: Tab) -> some View {
-        let active = app.tab == tab
-        return Button { app.tab = tab } label: {
-            HStack(spacing: 10) {
-                Image(systemName: tab.symbol).frame(width: 18).foregroundStyle(active ? .primary : .secondary)
-                Text(tab.rawValue).fontWeight(active ? .semibold : .regular)
-                Spacer()
+        // The tag goes last, or the badge hides it and the row cannot be selected.
+        Label(tab.rawValue, systemImage: tab.symbol).badge(tab == .words ? app.suggestions.count : 0).tag(tab)
+    }
+}
+
+/// The settings shown next to the sidebar.
+struct Detail: View {
+    @ObservedObject var app: Talky
+    var body: some View {
+        Group {
+            switch app.tab {
+            case .dictate: Dictation(app: app)
+            case .words: Words(app: app)
+            case .snippets: Snippets(app: app)
+            case .styles: Styles(app: app)
+            case .models: Library(app: app, downloads: app.downloads)
+            case .history: History(app: app)
+            case .general: General(app: app)
             }
-            .padding(.horizontal, 12).frame(height: 34)
-            .background(.primary.opacity(active ? 0.09 : 0), in: RoundedRectangle(cornerRadius: 10))
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
+        }
+        .formStyle(.grouped)
+        .navigationTitle(app.tab.rawValue)
     }
 }
 
@@ -248,168 +248,166 @@ struct Dictation: View {
     static let languages = [("Automatisch", ""), ("Deutsch", "de"), ("Englisch", "en"), ("Französisch", "fr"), ("Spanisch", "es"), ("Italienisch", "it")]
     var state: String {
         !app.mic ? "Mikrofon erlauben" : app.testing ? "Mikrofontest – sag etwas" : app.editing ? "Was soll ich ändern?"
-            : app.locked ? "Freihändig – Fn drücken zum Beenden" : app.recording ? "Ich höre zu …" : app.busy ? "Einen Moment …" : "Bereit zum Diktieren"
+            : app.locked ? "Freihändig" : app.recording ? "Ich höre zu …" : app.busy ? "Einen Moment …" : "Bereit zum Diktieren"
     }
     var hint: String {
-        !app.mic ? "Zum Freigeben auf das Mikrofon klicken." : app.recording ? "Esc verwirft die Aufnahme."
-            : "Fn halten und sprechen – oder zweimal tippen und frei sprechen."
+        !app.mic ? "Zum Freigeben auf das Mikrofon klicken." : app.locked ? "Fn beendet die Aufnahme, Esc verwirft sie."
+            : app.recording ? "Esc verwirft die Aufnahme." : app.testing ? "Der Test endet von selbst." : "Halte fn gedrückt und sprich."
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                hero
-                if !app.canPaste { paste }
-                Surface {
-                    Setting("Halten zum Diktieren", "keyboard", .indigo) { Keycap("fn") }
-                    Divider()
-                    Setting("Doppelt tippen für freihändig", "lock.fill", .pink) {
-                        HStack(spacing: 4) { Keycap("fn"); Keycap("fn") }
-                    }
-                    Divider()
-                    Setting("Markierten Text per Sprache ändern", "wand.and.stars", .purple) {
-                        if Model.editor == nil {
-                            Button("Modell laden") { app.tab = .models }
-                        } else {
-                            HStack(spacing: 4) { Keycap("⌃"); Keycap("fn") }
-                        }
+        Form {
+            Section { status }
+            if !app.canPaste {
+                Section {
+                    LabeledContent {
+                        Button("Aktivieren") { app.enablePaste() }.buttonStyle(.borderedProminent)
+                    } label: {
+                        Text("Automatisches Einfügen")
+                        Text("macOS muss das Senden von Tasteneingaben erlauben. Bis dahin liegt jedes Diktat in der Zwischenablage.")
                     }
                 }
-                Surface {
-                    Setting("Mikrofon", "mic.fill", .red) {
-                        Button("Testen") { app.testMicrophone() }.disabled(app.recording || app.busy || app.testing || !app.mic)
-                        Picker("Mikrofon", selection: $app.input) {
-                            Text("Systemstandard").tag("")
-                            ForEach(devices, id: \.0) { Text($0.1).tag($0.0) }
-                        }
-                        .fixedSize()
-                        .onChange(of: app.input) { _, id in app.inputName = devices.first { $0.0 == id }?.1 ?? "" }
-                    }
-                    Divider()
-                    Setting("Empfindlichkeit", "dial.medium.fill", .pink) {
-                        Text(app.gain == 0 ? "Normal" : String(format: "%+.0f dB", app.gain)).foregroundStyle(.secondary).monospacedDigit()
-                        Slider(value: $app.gain, in: -12...24, step: 3).frame(width: 190)
-                    }
-                    Divider()
-                    Setting("Sprache", "globe", .blue) {
-                        Picker("Sprache", selection: $app.language) {
-                            ForEach(Self.languages, id: \.1) { Text($0.0).tag($0.1) }
-                        }.fixedSize()
-                    }
-                    Divider()
-                    Button { app.tab = .models } label: {
-                        Setting("Sprachmodell", "cpu", .teal) {
-                            Text(Model.catalog.first { $0.file == app.model }?.name ?? "Modell wählen").foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain)
-                    if Model.canClean(app.model) {
-                        Divider()
-                        Setting("Füllwörter entfernen", "wand.and.rays", .orange) { Toggle("Füllwörter entfernen", isOn: $app.clean) }
+            }
+            Section("Tastenkürzel") {
+                LabeledContent("Halten zum Diktieren") { Keycaps("fn") }
+                LabeledContent("Zweimal tippen für freihändig") { Keycaps("fn", "fn") }
+                LabeledContent("Markierten Text per Sprache ändern") {
+                    if Model.editor == nil {
+                        Button("Modell laden …") { app.tab = .models }
+                    } else {
+                        Keycaps("⌃", "fn")
                     }
                 }
-            }.padding(.horizontal, 24).padding(.bottom, 20)
+            }
+            Section("Mikrofon") {
+                Picker(selection: $app.input) {
+                    Text("Systemstandard").tag("")
+                    ForEach(devices, id: \.0) { Text($0.1).tag($0.0) }
+                } label: {
+                    Text("Eingabe")
+                    // Long device names truncate, so the state gets its own line.
+                    if unplugged { Text("Nicht verbunden") }
+                }
+                .onChange(of: app.input) { _, id in app.inputName = devices.first { $0.0 == id }?.1 ?? "" }
+                LabeledContent("Empfindlichkeit") {
+                    Slider(value: $app.gain, in: -12...24, step: 3).labelsHidden().frame(width: 180)
+                    Text(app.gain == 0 ? "Normal" : String(format: "%+.0f dB", app.gain)).monospacedDigit().frame(width: 52, alignment: .trailing)
+                }
+                LabeledContent("Mikrofontest") {
+                    if app.testing { Wave(meter: app.meter).foregroundStyle(.tint) }
+                    Button("Testen") { app.testMicrophone() }.disabled(app.recording || app.busy || app.testing || !app.mic)
+                }
+            }
+            Section("Erkennung") {
+                Picker("Sprache", selection: $app.language) {
+                    ForEach(Self.languages, id: \.1) { Text($0.0).tag($0.1) }
+                }
+                Button { app.tab = .models } label: {
+                    LabeledContent("Sprachmodell") {
+                        Text(Model.catalog.first { $0.file == app.model }?.name ?? "Modell wählen")
+                        Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                if Model.canClean(app.model) {
+                    Toggle("Füllwörter entfernen", isOn: $app.clean)
+                }
+            }
         }
     }
 
+    var unplugged: Bool { !app.input.isEmpty && !Recorder.devices.contains { $0.uniqueID == app.input } }
+
     /// Connected microphones, plus the chosen one while it is unplugged.
     var devices: [(String, String)] {
-        let connected = Recorder.devices.map { ($0.uniqueID, $0.localizedName) }
-        let missing = app.input.isEmpty || connected.contains { $0.0 == app.input }
-        return connected + (missing ? [] : [(app.input, "\(app.inputName) – nicht verbunden")])
+        Recorder.devices.map { ($0.uniqueID, $0.localizedName) } + (unplugged ? [(app.input, "\(app.inputName) – nicht verbunden")] : [])
     }
 
-    var hero: some View {
+    var status: some View {
         HStack(spacing: 14) {
             Button {
                 if app.mic { app.toggle() } else { app.requestMicrophone() }
             } label: {
-                Image(systemName: app.busy ? "ellipsis" : app.recording ? "stop.fill" : "mic.fill")
-                    .font(.system(size: 21, weight: .medium)).foregroundStyle(.white)
-                    .frame(width: 48, height: 48).background(Color.indigo.gradient, in: Circle())
-                    .shadow(color: .indigo.opacity(0.25), radius: 6, y: 3)
+                Image(systemName: !app.mic ? "mic.slash.fill" : app.busy ? "ellipsis" : app.recording ? "stop.fill" : "mic.fill")
+                    .font(.system(size: 18, weight: .medium)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44).background(Color.accentColor.gradient, in: Circle())
             }
             .buttonStyle(.plain).disabled(app.busy || app.testing)
             .help(app.recording ? "Aufnahme beenden" : "Aufnahme starten")
-            VStack(alignment: .leading, spacing: 5) {
-                Text(state).font(.headline)
-                Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state).font(.title3.weight(.semibold))
+                Text(hint).foregroundStyle(.secondary)
             }
             Spacer()
-            if app.recording || app.testing { Wave(meter: app.meter) }
+            if app.recording { Wave(meter: app.meter).foregroundStyle(.tint) }
         }
-        .padding(16)
-        .background(LinearGradient(colors: [.indigo.opacity(0.17), .cyan.opacity(0.09)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
-    }
-
-    var paste: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "text.cursor").font(.title2).foregroundStyle(.indigo)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Automatisches Einfügen").font(.headline)
-                Text("macOS muss das Senden von Tasteneingaben erlauben. Bis dahin liegt jedes Diktat in der Zwischenablage.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            Button("Aktivieren") { app.enablePaste() }
-                .buttonStyle(.borderedProminent).controlSize(.regular).tint(.indigo)
-        }
-        .padding(12).background(.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .padding(.vertical, 4)
     }
 }
 
 struct Snippets: View {
     @ObservedObject var app: Talky
-    @State private var trigger = ""
-    @State private var text = ""
-    @State private var edited: UUID?
-    var ready: Bool { !Format.keys(trigger).isEmpty && !text.isEmpty }
+    @State private var draft: Snippet?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Sag den Auslöser, und Talky schreibt den Text dazu – etwa „meine Signatur“ für deine Grußformel.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: 8) {
-                TextField("Auslöser, zum Beispiel: meine Signatur", text: $trigger).textFieldStyle(.roundedBorder)
-                TextEditor(text: $text).font(.body).frame(height: 72).scrollContentBackground(.hidden).padding(6)
-                    .background(.background, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.primary.opacity(0.15), lineWidth: 0.7))
+        Form {
+            Section {
+                if app.snippets.isEmpty {
+                    ContentUnavailableView("Noch keine Textbausteine", systemImage: "text.badge.plus", description: Text("Für Grußformeln, Adressen und alles, was du oft diktierst."))
+                }
+                ForEach(app.snippets) { snippet in
+                    LabeledContent {
+                        IconButton("Bearbeiten", "pencil") { draft = snippet }
+                        IconButton("Löschen", "trash") { app.snippets.removeAll { $0.id == snippet.id } }
+                    } label: {
+                        Text(snippet.trigger).lineLimit(1)
+                        Text(snippet.text).lineLimit(2)
+                    }
+                }
                 HStack {
                     Spacer()
-                    if edited != nil { Button("Abbrechen", action: clear) }
-                    Button(edited == nil ? "Hinzufügen" : "Sichern", action: save).buttonStyle(.borderedProminent).tint(.indigo).disabled(!ready)
+                    Button("Baustein hinzufügen …") { draft = Snippet(trigger: "", text: "") }
                 }
-            }.controlSize(.regular)
-            if app.snippets.isEmpty {
-                ContentUnavailableView("Noch keine Textbausteine", systemImage: "text.badge.plus", description: Text("Für Grußformeln, Adressen und alles, was du oft diktierst."))
-            } else {
-                ScrollView {
-                    Surface {
-                        ForEach(app.snippets) { snippet in
-                            if snippet.id != app.snippets.first?.id { Divider() }
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(snippet.trigger).fontWeight(.medium)
-                                    Text(snippet.text).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                                }
-                                Spacer()
-                                Button { (trigger, text, edited) = (snippet.trigger, snippet.text, snippet.id) } label: { Image(systemName: "pencil") }.help("Bearbeiten")
-                                Button { app.snippets.removeAll { $0.id == snippet.id } } label: { Image(systemName: "trash") }.help("Löschen")
-                            }.buttonStyle(.borderless).padding(.vertical, 9)
-                        }
-                    }.padding(.bottom, 20)
-                }
+            } footer: {
+                Text("Sag den Auslöser, und Talky schreibt den Text dazu – etwa „meine Signatur“ für deine Grußformel.")
             }
-        }.padding(.horizontal, 24)
+        }
+        .sheet(item: $draft) { SnippetEditor(app: app, snippet: $0) }
+    }
+}
+
+/// Writes a new snippet or changes one.
+struct SnippetEditor: View {
+    @ObservedObject var app: Talky
+    @State var snippet: Snippet
+    @Environment(\.dismiss) private var dismiss
+    var ready: Bool { !Format.keys(snippet.trigger).isEmpty && !snippet.text.isEmpty }
+
+    var body: some View {
+        let exists = app.snippets.contains { $0.id == snippet.id }
+        VStack(alignment: .leading, spacing: 8) {
+            Text(exists ? "Textbaustein bearbeiten" : "Neuer Textbaustein").font(.headline).padding(.bottom, 8)
+            Text("Auslöser").foregroundStyle(.secondary)
+            TextField("Auslöser", text: $snippet.trigger, prompt: Text("zum Beispiel: meine Signatur")).labelsHidden().textFieldStyle(.roundedBorder)
+            Text("Text").foregroundStyle(.secondary).padding(.top, 6)
+            TextEditor(text: $snippet.text).font(.body).scrollContentBackground(.hidden).padding(.horizontal, 2).padding(.vertical, 6).frame(height: 120)
+                .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.primary.opacity(0.15), lineWidth: 0.5))
+            HStack {
+                Spacer()
+                Button("Abbrechen") { dismiss() }.keyboardShortcut(.cancelAction)
+                // No default shortcut: Return starts a new line in the text.
+                Button(exists ? "Sichern" : "Hinzufügen", action: save).buttonStyle(.borderedProminent).disabled(!ready)
+            }.padding(.top, 10)
+        }
+        .padding(20).frame(width: 420)
     }
 
     func save() {
-        let snippet = Snippet(id: edited ?? UUID(), trigger: trigger.trimmingCharacters(in: .whitespacesAndNewlines), text: text)
-        if let index = app.snippets.firstIndex(where: { $0.id == snippet.id }) { app.snippets[index] = snippet } else { app.snippets.insert(snippet, at: 0) }
-        clear()
+        var saved = snippet
+        saved.trigger = saved.trigger.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let index = app.snippets.firstIndex(where: { $0.id == saved.id }) { app.snippets[index] = saved } else { app.snippets.insert(saved, at: 0) }
+        dismiss()
     }
-
-    func clear() { (trigger, text, edited) = ("", "", nil) }
 }
 
 struct Styles: View {
@@ -423,17 +421,30 @@ struct Styles: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Surface {
-                    Setting("Standardstil", "textformat", .indigo) { picker($app.style) }
-                    Divider()
-                    Setting("Listen und Korrekturen erkennen", "list.number", .teal) { Toggle("Listen und Korrekturen", isOn: $app.format) }
+        Form {
+            Section {
+                Picker(selection: $app.style) { styles } label: {
+                    Text("Standardstil")
+                    Text(app.style.hint)
                 }
-                Text("\(app.style.name): \(app.style.hint)\nListen und Korrekturen: „Erstens …, zweitens …“ wird zur nummerierten Liste, „Dienstag, nein, Mittwoch“ zu „Mittwoch“, und „streich das“ löscht den letzten Satz.")
-                    .font(.caption).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                Toggle(isOn: $app.format) {
+                    Text("Listen und Korrekturen erkennen")
+                    Text("„Erstens …, zweitens …“ wird zur nummerierten Liste, „Dienstag, nein, Mittwoch“ zu „Mittwoch“, und „streich das“ löscht den letzten Satz.")
+                }
+            }
+            Section {
+                ForEach($app.appStyles) { $entry in
+                    LabeledContent {
+                        Picker("Stil", selection: $entry.style) { styles }.labelsHidden().fixedSize()
+                        IconButton("Entfernen", "trash") { app.appStyles.removeAll { $0.id == entry.id } }
+                    } label: {
+                        HStack(spacing: 8) {
+                            icon(entry.id)
+                            Text(entry.name).lineLimit(1)
+                        }
+                    }
+                }
                 HStack {
-                    Text("Eigener Stil je App").font(.headline)
                     Spacer()
                     Menu("App hinzufügen") {
                         ForEach(candidates, id: \.processIdentifier) { running in
@@ -442,32 +453,17 @@ struct Styles: View {
                             }
                         }
                     }.fixedSize().disabled(candidates.isEmpty)
-                }.padding(.top, 4)
-                if app.appStyles.isEmpty {
-                    Text("Zum Beispiel locker im Chat und förmlich in Mail. Öffne die App und füge sie hier hinzu.").font(.caption).foregroundStyle(.secondary)
-                } else {
-                    Surface {
-                        ForEach($app.appStyles) { $entry in
-                            if entry.id != app.appStyles.first?.id { Divider() }
-                            HStack(spacing: 10) {
-                                icon(entry.id)
-                                Text(entry.name).fontWeight(.medium)
-                                Spacer()
-                                picker($entry.style)
-                                Button { app.appStyles.removeAll { $0.id == entry.id } } label: { Image(systemName: "trash") }
-                                    .buttonStyle(.borderless).help("Entfernen")
-                            }.frame(minHeight: 46)
-                        }
-                    }
                 }
-            }.padding(.horizontal, 24).padding(.bottom, 20)
+            } header: {
+                Text("Eigener Stil je App")
+            } footer: {
+                Text("Zum Beispiel locker im Chat und förmlich in Mail. Öffne die App und füge sie hier hinzu.")
+            }
         }
     }
 
-    func picker(_ style: Binding<Style>) -> some View {
-        Picker("Stil", selection: style) {
-            ForEach(Style.allCases) { Text($0.name).tag($0) }
-        }.labelsHidden().fixedSize()
+    var styles: some View {
+        ForEach(Style.allCases) { Text($0.name).tag($0) }
     }
 
     @ViewBuilder func icon(_ bundle: String) -> some View {
@@ -490,17 +486,21 @@ struct Review: View {
             ScrollView {
                 Text(text).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
-            .frame(height: 170)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.primary.opacity(0.08), lineWidth: 0.7))
-            Text("Vorher: " + original).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            // As tall as the text, scrolling beyond the limit.
+            .frame(maxHeight: 240).fixedSize(horizontal: false, vertical: true)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Vorher").fontWeight(.semibold)
+                Text(original).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
                 Button("Abbrechen") { done(false) }.keyboardShortcut(.cancelAction)
                 Button("Ersetzen") { done(true) }.keyboardShortcut(.defaultAction)
-            }.controlSize(.large)
+            }.controlSize(.large).padding(.top, 4)
         }
-        .padding(20).padding(.top, 8).frame(width: 460)
+        .padding([.horizontal, .bottom], 20).frame(width: 460)
     }
 }
 
@@ -510,46 +510,34 @@ struct Library: View {
     var occupied: Bool { app.busy || app.recording }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Surface {
-                    Setting("Automatisch entladen", "timer", .indigo) {
-                        Picker("Entladezeit", selection: $app.timeout) {
-                            Text("Sofort").tag(0)
-                            Text("Nach 30 Sekunden").tag(30)
-                            ForEach([1, 2, 5, 10, 15, 30, 60], id: \.self) { Text("Nach \($0) Min.").tag($0 * 60) }
-                        }
-                    }
-                    Divider()
-                    Setting(app.loaded ? "Im Speicher" : "Entladen", "memorychip", .teal) {
-                        Button("Jetzt entladen") { app.unload() }.disabled(!app.loaded || occupied)
-                    }
+        Form {
+            Section {
+                ForEach(Model.catalog, content: row)
+                if !downloads.error.isEmpty {
+                    Label(downloads.error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
+            } header: {
                 if !app.choices.contains(app.model) {
-                    Text("Lade ein Modell und wähle es zum Diktieren aus. Für den Einstieg empfehlen wir Cohere Transcribe 2 Nano.").foregroundStyle(.secondary)
+                    Text("Lade ein Modell und wähle es zum Diktieren aus. Für den Einstieg empfehlen wir Cohere Transcribe 2 Nano.")
                 }
-                Text("Verfügbare Modelle").font(.headline).padding(.top, 4)
-                Surface {
-                    ForEach(Model.catalog) { item in
-                        if item.id != Model.catalog.first?.id { Divider() }
-                        row(item)
-                    }
-                    if !downloads.error.isEmpty { Text(downloads.error).foregroundStyle(.red) }
+            } footer: {
+                Text("Downloads von Hugging Face · handy-computer")
+            }
+            Section("Arbeitsspeicher") {
+                Picker("Automatisch entladen", selection: $app.timeout) {
+                    Text("Sofort").tag(0)
+                    Text("Nach 30 Sekunden").tag(30)
+                    ForEach([1, 2, 5, 10, 15, 30, 60], id: \.self) { Text("Nach \($0) Min.").tag($0 * 60) }
                 }
-                Text("Downloads von Hugging Face · handy-computer").font(.caption).foregroundStyle(.secondary)
-            }.padding(.horizontal, 24).padding(.bottom, 20)
+                LabeledContent(app.loaded ? "Modell ist geladen" : "Kein Modell geladen") {
+                    Button("Jetzt entladen") { app.unload() }.disabled(!app.loaded || occupied)
+                }
+            }
         }
     }
 
     func row(_ item: Model) -> some View {
-        HStack {
-            Image(systemName: item.file.hasPrefix("cohere") ? "waveform.circle.fill" : "waveform").font(.title2).foregroundStyle(.indigo)
-            VStack(alignment: .leading) {
-                Text(item.name).fontWeight(.medium)
-                Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file) + (item.edits == true ? " · ändert auch markierten Text" : ""))
-                    .foregroundStyle(.secondary).font(.caption)
-            }
-            Spacer()
+        LabeledContent {
             if item.file == app.model, app.choices.contains(item.file) {
                 Label("Aktiv", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else if app.choices.contains(item.file) {
@@ -565,7 +553,10 @@ struct Library: View {
                     }
                 }.disabled(downloads.active != nil)
             }
-        }.frame(minHeight: 52)
+        } label: {
+            Text(item.name)
+            Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file) + (item.edits == true ? " · ändert auch markierten Text" : ""))
+        }
     }
 }
 
@@ -575,64 +566,53 @@ struct Words: View {
     @State private var heard = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Surface {
-                Setting("Wörter aus Korrekturen vorschlagen", "sparkles", .purple) { Toggle("Wörter vorschlagen", isOn: $app.learn) }
+        Form {
+            Section {
+                Toggle("Wörter aus Korrekturen vorschlagen", isOn: $app.learn)
+            } footer: {
+                Text(app.canPaste
+                    ? "Korrigierst du ein Wort direkt nach dem Diktat, schlägt Talky die Schreibweise hier vor. Dafür liest Talky kurz das Textfeld, in das es eingefügt hat. Nichts verlässt deinen Mac."
+                    : "Vorschläge brauchen das automatische Einfügen. Wörter kannst du trotzdem selbst eintragen.")
             }
-            Text(app.canPaste
-                ? "Korrigierst du ein Wort direkt nach dem Diktat, schlägt Talky die Schreibweise hier vor. Dafür liest Talky kurz das Textfeld, in das es eingefügt hat. Nichts verlässt deinen Mac."
-                : "Vorschläge brauchen das automatische Einfügen. Wörter kannst du trotzdem selbst eintragen.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                TextField("Wort oder Name", text: $word)
-                TextField("Statt (optional)", text: $heard)
-                Button("Hinzufügen", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
-            }.textFieldStyle(.roundedBorder).controlSize(.regular).onSubmit(add)
-            if app.terms.isEmpty && app.suggestions.isEmpty {
-                ContentUnavailableView("Noch keine Wörter", systemImage: "character.book.closed", description: Text("Namen und Fachbegriffe, die Talky richtig schreiben soll."))
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !app.suggestions.isEmpty {
-                            Text("Vorschläge").font(.headline)
-                            list(app.suggestions, row: suggestion)
-                            if !app.terms.isEmpty { Text("Meine Wörter").font(.headline).padding(.top, 4) }
-                        }
-                        if !app.terms.isEmpty { list(app.terms, row: row) }
-                    }.padding(.bottom, 20)
-                }
-            }
-        }.padding(.horizontal, 24)
-    }
-
-    func list(_ terms: [Term], row: @escaping (Term) -> some View) -> some View {
-        Surface {
-            ForEach(terms) { term in
-                if term.id != terms.first?.id { Divider() }
+            Section("Neues Wort") {
                 HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(term.word).fontWeight(.medium)
-                        if !term.heard.isEmpty {
-                            Text("statt " + term.heard.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    TextField("Wort oder Name", text: $word, prompt: Text("Wort oder Name"))
+                    TextField("Statt (optional)", text: $heard, prompt: Text("Statt (optional)"))
+                    Button("Hinzufügen", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
+                }.labelsHidden().textFieldStyle(.roundedBorder).onSubmit(add)
+            }
+            if !app.suggestions.isEmpty {
+                Section("Vorschläge") {
+                    ForEach(app.suggestions) { term in
+                        row(term) {
+                            Button("Übernehmen") { app.resolve(term, accept: true) }
+                            IconButton("Verwerfen", "xmark") { app.resolve(term, accept: false) }
                         }
                     }
-                    Spacer()
-                    row(term)
-                }.frame(minHeight: 44)
+                }
+            }
+            if !app.terms.isEmpty {
+                Section("Meine Wörter") {
+                    ForEach(app.terms) { term in
+                        row(term) {
+                            if term.learned { Text("Gelernt").font(.subheadline) }
+                            IconButton("Löschen", "trash") { app.terms.removeAll { $0.id == term.id } }
+                        }
+                    }
+                }
+            } else if app.suggestions.isEmpty {
+                Section {
+                    ContentUnavailableView("Noch keine Wörter", systemImage: "character.book.closed", description: Text("Namen und Fachbegriffe, die Talky richtig schreiben soll."))
+                }
             }
         }
     }
 
-    @ViewBuilder func row(_ term: Term) -> some View {
-        if term.learned { Label("Gelernt", systemImage: "sparkles").font(.caption).foregroundStyle(.purple) }
-        Button { app.terms.removeAll { $0.id == term.id } } label: { Image(systemName: "trash") }
-            .buttonStyle(.borderless).help("Löschen")
-    }
-
-    @ViewBuilder func suggestion(_ term: Term) -> some View {
-        Button("Übernehmen") { app.resolve(term, accept: true) }.buttonStyle(.borderedProminent).tint(.indigo)
-        Button { app.resolve(term, accept: false) } label: { Image(systemName: "xmark") }
-            .buttonStyle(.borderless).help("Verwerfen")
+    func row(_ term: Term, @ViewBuilder actions: () -> some View) -> some View {
+        LabeledContent(content: actions) {
+            Text(term.word)
+            if !term.heard.isEmpty { Text("statt " + term.heard.joined(separator: ", ")).lineLimit(2) }
+        }
     }
 
     func add() {
@@ -645,88 +625,118 @@ struct General: View {
     @ObservedObject var app: Talky
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Surface {
-                Setting("Beim Anmelden starten", "power", .green) {
-                    Toggle("Beim Anmelden starten", isOn: Binding(get: { app.login }, set: app.setLogin))
+        Form {
+            Section {
+                Toggle("Beim Anmelden starten", isOn: Binding(get: { app.login }, set: app.setLogin))
+            }
+            Section {
+                Toggle("Mini-Overlay anzeigen", isOn: $app.overlay).onChange(of: app.overlay) { _, enabled in if !enabled { app.hide() } }
+                Toggle("Töne beim freihändigen Diktieren", isOn: $app.sounds)
+                Toggle(isOn: $app.pause) {
+                    Text("Medien beim Diktieren pausieren")
+                    Text("Braucht das automatische Einfügen.")
                 }
-                Divider()
-                Setting("Töne beim freihändigen Diktieren", "speaker.wave.2.fill", .pink) { Toggle("Töne", isOn: $app.sounds) }
-                Divider()
-                Setting("Mini-Overlay beim Aufnehmen", "waveform", .teal) {
-                    Toggle("Mini-Overlay", isOn: $app.overlay).onChange(of: app.overlay) { _, enabled in if !enabled { app.hide() } }
+                Toggle(isOn: $app.restore) {
+                    Text("Zwischenablage wiederherstellen")
+                    Text("Nach dem Einfügen liegt dort wieder, was vorher da war. Braucht das automatische Einfügen.")
                 }
             }
-            Surface {
-                Setting("Zwischenablage wiederherstellen", "doc.on.clipboard", .blue) { Toggle("Zwischenablage wiederherstellen", isOn: $app.restore) }
-                Divider()
-                Setting("Medien beim Diktieren pausieren", "playpause.fill", .orange) { Toggle("Medien pausieren", isOn: $app.pause) }
-            }
-            Text("Nach dem Einfügen liegt wieder in der Zwischenablage, was vorher dort war. Das Diktat bleibt im Verlauf. Beides braucht das automatische Einfügen.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            Surface {
-                Setting("Täglich nach Updates suchen", "arrow.triangle.2.circlepath", .indigo) { Toggle("Updates", isOn: $app.updates) }
-                Divider()
-                Setting(app.release.map { "Talky \($0.version) ist verfügbar" } ?? "Talky \(Talky.version)", "shippingbox.fill", .teal) {
+            Section("Updates") {
+                Toggle("Täglich nach Updates suchen", isOn: $app.updates)
+                LabeledContent {
                     if app.release != nil {
-                        Button("Herunterladen") { app.openRelease() }.buttonStyle(.borderedProminent).tint(.indigo)
+                        Button("Herunterladen") { app.openRelease() }.buttonStyle(.borderedProminent)
                     } else {
-                        if app.current { Text("Aktuell").foregroundStyle(.secondary) }
                         Button("Jetzt prüfen") { app.checkForUpdate(force: true) }
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 36, height: 36)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Talky \(Talky.version)")
+                            if let release = app.release {
+                                Text("Version \(release.version) ist verfügbar").font(.subheadline).foregroundStyle(.secondary)
+                            } else if app.current {
+                                Text("Aktuell").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
             }
-        }.padding(.horizontal, 24)
+        }
     }
 }
 
 struct History: View {
     @ObservedObject var app: Talky
+    @State private var expanded: Set<UUID> = []
 
     var body: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 10) {
-                stat("\(app.stats.words)", "Wörter diktiert")
-                stat("\(app.stats.count)", "Diktate")
-                stat(Duration.seconds(app.stats.saved).formatted(.units(allowed: [.hours, .minutes], width: .narrow)), "gespart")
-            }
-            Surface {
-                Setting("Letzte 30 Diktate speichern", "clock", .teal) { Toggle("Verlauf speichern", isOn: $app.remember) }
-            }
-            if app.history.isEmpty {
-                ContentUnavailableView("Noch keine Diktate", systemImage: "text.quote", description: Text(app.remember ? "Hier kannst du deine Texte erneut kopieren." : "Der Verlauf ist ausgeschaltet."))
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 10) { ForEach(app.history, content: row) }
+        Form {
+            Section {
+                HStack(spacing: 0) {
+                    stat(app.stats.words.formatted(), "Wörter diktiert")
+                    Divider()
+                    stat(app.stats.count.formatted(), "Diktate")
+                    Divider()
+                    stat(Duration.seconds(app.stats.saved).formatted(.units(allowed: [.hours, .minutes], width: .narrow)), "gespart")
                 }
-                Button("Verlauf löschen …", action: clear).padding(.bottom, 16)
             }
-        }.padding(.horizontal, 24)
+            Section {
+                Toggle("Letzte 30 Diktate speichern", isOn: $app.remember)
+            }
+            Section {
+                if app.history.isEmpty {
+                    ContentUnavailableView("Noch keine Diktate", systemImage: "text.quote", description: Text(app.remember ? "Hier kannst du deine Texte erneut kopieren." : "Der Verlauf ist ausgeschaltet."))
+                }
+                ForEach(app.history, content: row)
+            } header: {
+                if !app.history.isEmpty {
+                    HStack {
+                        Text("Zuletzt diktiert")
+                        Spacer()
+                        Button("Verlauf löschen …", action: clear).buttonStyle(.link).font(.body)
+                    }
+                }
+            }
+        }
     }
 
     func row(_ item: Entry) -> some View {
-        Surface {
-            HStack {
-                Text(item.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+        let long = item.text.count > 200 || item.text.filter(\.isNewline).count > 3
+        let open = expanded.contains(item.id)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(item.text).lineSpacing(2).lineLimit(open ? nil : 4).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 8) {
+                Text(item.date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(.secondary)
+                if long {
+                    Button(open ? "Weniger" : "Mehr") { expanded.formSymmetricDifference([item.id]) }.buttonStyle(.link)
+                }
                 Spacer()
-                Button {
-                    app.copy(item.text)
-                    app.copied = item.id
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if app.copied == item.id { app.copied = nil } }
-                } label: { Image(systemName: app.copied == item.id ? "checkmark" : "doc.on.doc") }.help("Kopieren")
-                Button { app.history.removeAll { $0.id == item.id } } label: { Image(systemName: "trash") }.help("Löschen")
-            }.buttonStyle(.borderless).padding(.vertical, 10)
-            Text(item.text).lineSpacing(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
+                IconButton("Kopieren", app.copied == item.id ? "checkmark" : "doc.on.doc") { copy(item) }
+                IconButton("Löschen", "trash") { delete(item) }
+            }.font(.subheadline)
+        }
+        .contextMenu {
+            Button("Kopieren") { copy(item) }
+            Button("Löschen", role: .destructive) { delete(item) }
         }
     }
 
+    func copy(_ item: Entry) {
+        app.copy(item.text)
+        app.copied = item.id
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { if app.copied == item.id { app.copied = nil } }
+    }
+
+    func delete(_ item: Entry) { app.history.removeAll { $0.id == item.id } }
+
     func stat(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
-            Text(label).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(.title, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
         }
-        .frame(maxWidth: .infinity).padding(.vertical, 10)
-        .background(.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .frame(maxWidth: .infinity)
         .help("Gespart gegenüber Tippen mit 40 Wörtern pro Minute.")
     }
 

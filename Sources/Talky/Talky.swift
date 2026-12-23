@@ -133,20 +133,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         status.autosaveName = "Talky"
         status.isVisible = true
         status.button?.image = Self.mark
-        let menu = NSMenu()
-        let entries: [NSMenuItem] = [
-            .sectionHeader(title: "Talky"), toggleItem, permissionItem, suggestionItem, releaseItem, .separator(),
-            item("Markierten Text bearbeiten", #selector(edit), "wand.and.stars"),
-            .separator(),
-            item("Letztes Diktat einfügen", #selector(pasteLast), "text.insert"),
-            item("Letztes Diktat kopieren", #selector(copyLast), "doc.on.doc"),
-            item("Verlauf", #selector(openHistory), "clock.arrow.circlepath"),
-            item("Einstellungen …", #selector(openPreferences), "gearshape", key: ","),
-            .separator(),
-            item("Talky beenden", #selector(quit), "power", key: "q"),
-        ]
-        entries.forEach(menu.addItem)
-        status.menu = menu
+        status.menu = makeMenu()
         self.status = status
 
         fn = Keys.watch(fn: { [weak self] in self?.press($0) }, escape: { [weak self] in self?.cancel() })
@@ -183,6 +170,26 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         image.isTemplate = true
         return image
     }()
+
+    /// Actions first. Notices stay hidden until they apply and sit next to the settings.
+    func makeMenu() -> NSMenu {
+        let menu = NSMenu()
+        let entries: [NSMenuItem] = [
+            toggleItem,
+            item("Markierten Text ändern", #selector(edit), "wand.and.stars"),
+            .separator(),
+            item("Letztes Diktat einfügen", #selector(pasteLast), "text.insert"),
+            item("Letztes Diktat kopieren", #selector(copyLast), "doc.on.doc"),
+            item("Verlauf", #selector(openHistory), "clock.arrow.circlepath"),
+            .separator(),
+            permissionItem, suggestionItem, releaseItem,
+            item("Einstellungen …", #selector(openPreferences), "gearshape", key: ","),
+            .separator(),
+            item("Talky beenden", #selector(quit), "power", key: "q"),
+        ]
+        entries.forEach(menu.addItem)
+        return menu
+    }
 
     func item(_ title: String, _ action: Selector, _ symbol: String, key: String = "") -> NSMenuItem {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -309,7 +316,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         if editing, selection.isEmpty { audio.stop(); flash("Kein Text markiert"); scheduleUnload(); return }
         busy = true
         if editing { show("Schreibe um …") }
-        let (name, language, clean, vocabulary) = (model, language, clean && Model.canClean(model), terms.map(\.word))
+        let (name, language, clean, vocabulary) = (model, language, clean && Model.canClean(model), Model.takesWords(model) ? terms.map(\.word) : [])
         audio.stop { samples in
             self.queue.async {
                 let result = Result {

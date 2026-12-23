@@ -16,6 +16,8 @@ struct Model: Decodable, Identifiable {
     static var editor: Model? { catalog.first { $0.edits == true && $0.location != nil } }
     /// Only Cohere Transcribe 2 can drop filler words.
     static func canClean(_ file: String) -> Bool { file.hasPrefix("cohere-transcribe-2") }
+    /// Whisper models answer a word list with nonsense in runtime 0.6.0, so they get none.
+    static func takesWords(_ file: String) -> Bool { !file.hasPrefix("whisper") }
 
     private static let home = FileManager.default.homeDirectoryForCurrentUser
     static let folder = home.appendingPathComponent("Library/Application Support/Talky/Models")
