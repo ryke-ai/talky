@@ -25,6 +25,7 @@ jobs:
             .dist.noindex/*.dmg
             .dist.noindex/*.pkg
           if-no-files-found: error
+          include-hidden-files: true
   cross:
     strategy:
       matrix:
@@ -46,6 +47,7 @@ jobs:
             .dist.noindex/*.zip
             .dist.noindex/*.tar.gz
           if-no-files-found: error
+          include-hidden-files: true
   release:
     needs: [package, cross]
     runs-on: ubuntu-latest

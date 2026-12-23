@@ -1,6 +1,6 @@
 # Talky
 
-[![macOS build](https://github.com/ryke-ai/talky/actions/workflows/ci.yml/badge.svg)](https://github.com/ryke-ai/talky/actions/workflows/ci.yml) · [Download](https://github.com/ryke-ai/talky/releases/latest) · [Feature backlog](https://github.com/ryke-ai/talky/issues?q=is%3Aissue%20is%3Aopen%20label%3Aenhancement)
+[![Build](https://github.com/ryke-ai/talky/actions/workflows/ci.yml/badge.svg)](https://github.com/ryke-ai/talky/actions/workflows/ci.yml) · [Download](https://github.com/ryke-ai/talky/releases/latest) · [Feature backlog](https://github.com/ryke-ai/talky/issues?q=is%3Aissue%20is%3Aopen%20label%3Aenhancement)
 
 Local dictation for Apple silicon Macs. Hold **Fn** in a text field, speak, then release. Or tap Fn twice to record hands-free and press it once to finish. Escape discards a recording. Talky closes the small level meter immediately and transcribes on the Mac. It pastes the result with ⌘V into the app in front and then puts back what was on the clipboard.
 
@@ -39,6 +39,40 @@ Select text, hold **Control and Fn**, and say what to change, for example "kürz
 
 This needs the Voxtral Mini 3B model, a 3 GB download under **Modelle**. It runs in the same local speech runtime as dictation: the model hears your instruction, reads the selected text and returns the new version in about a second on a recent Mac. Nothing leaves the Mac. Without the model, the shortcut opens the model list and regular dictation is unaffected. Talky swaps models in memory when you switch between dictating and editing, unless Voxtral is also your dictation model. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. Check the result before you accept it: a small model can drop or invent details.
 
+## Windows and Linux
+
+A smaller edition runs in the system tray on Windows x64 and Linux x64. It shares the model catalog and the speech runtime with the Mac app and has no settings window: everything is in the tray menu, which is in German, and in one settings file.
+
+Hold **Right Ctrl**, speak, then release. Tap it twice to record hands-free and press it once to finish. A single short tap is discarded and Escape discards a recording. Talky puts the text on the clipboard, sends Ctrl+V to the window in front and then puts back the text that was on the clipboard. The tray icon is blue when idle, red while recording and amber while transcribing.
+
+1. Download `Talky-<version>-windows-x64.zip` or `Talky-<version>-linux-x64.tar.gz` and compare it with SHA256SUMS. Unpack it anywhere and keep the files together, because the app loads its libraries from its own folder. Start `talky.exe` or `./talky`. Nothing is installed and nothing starts at login unless you set that up yourself. On Linux, `talky.desktop` is included for your application menu or autostart folder. It expects `talky` on your PATH, and a symbolic link to the unpacked file is enough.
+2. Open the tray menu and choose a model under **Modell**. It is downloaded, checked against the catalog and selected.
+3. The menu also sets the language, the key (Right Ctrl, Right Shift, Right Alt, Pause or F9), how text is inserted, the style, and has the last ten dictations to copy again.
+
+| | Windows | Linux |
+| --- | --- | --- |
+| Settings | `%APPDATA%\Talky\config.json` | `~/.config/talky/config.json` |
+| Models, history, log | `%LOCALAPPDATA%\Talky` | `~/.local/share/talky` |
+
+The settings file is read again whenever it changes. Dictionary entries and snippets are edited there:
+
+```json
+"terms": [{ "word": "Talky", "heard": ["Talkie", "Torky"] }],
+"snippets": [{ "trigger": "meine Signatur", "text": "Viele Grüße\nFelix" }]
+```
+
+Known limits:
+
+- **Linux needs an X11 session.** On Wayland an app can neither watch a key in other windows nor send a paste to them, so Talky does not try. It says so in the menu, records from the menu instead and leaves the text on the clipboard. Whether the clipboard reaches Wayland apps depends on the compositor and is untested.
+- The tray icon on Linux uses the StatusNotifierItem protocol. KDE, Xfce, Cinnamon and others show it. GNOME needs the AppIndicator extension. Without a tray, the key still works.
+- Linux terminals paste with Ctrl+Shift+V. Choose that under **Einfügen** while you dictate into one.
+- Windows does not let Talky paste into apps that run as administrator. The text stays on the clipboard.
+- The key is read, not captured, so the app in front sees it too. The offered keys do nothing on their own. On German keyboards Right Alt is Alt Gr.
+- Only clipboard text is put back. A copied image or file is replaced by the dictation.
+- The runtime uses a Vulkan GPU when the system has a working driver and the CPU otherwise. Windows needs the Microsoft Visual C++ 2015–2022 runtime, which most systems have. The Linux build is made on Ubuntu 24.04 and needs a glibc at least that new, plus ALSA.
+- Not in this edition: the settings window, level meter and sounds, microphone choice and sensitivity (the system default is used), per-app styles, suggestions from corrections, near-miss dictionary matches, editing by voice, media pause, start at login and update notices. Whisper models do not receive the dictionary as a word list.
+- The packages are unsigned. Windows SmartScreen may ask before the first start.
+
 ## Privacy and storage
 
 - Speech runs locally. Model downloads contact Hugging Face and are checked against the pinned file size and SHA-256 digest in [Models.json](Resources/Models.json). Models have their own licensing terms. Check each repository before use.
@@ -59,5 +93,7 @@ open .build.noindex/Talky.app
 ```
 
 The build downloads the pinned transcribe.cpp Metal runtime from npm using curl and checks its SHA-256 digest. No Node installation is needed. The public C header and its [MIT license](include/LICENSE) come from [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0). The app bundles the runtime's license notices. No speech models ship in the app.
+
+The Windows and Linux edition is a Rust crate in `cross/`. With Rust installed, `cross/package.sh` tests, builds and packages it on Linux, or on Windows from Git Bash. On Linux it needs the ALSA headers (`libasound2-dev`).
 
 See [maintenance and releases](docs/MAINTAINING.md) and [the changelog](CHANGELOG.md). The third-party licenses apply to their respective components. No separate license has been granted for the Talky source.

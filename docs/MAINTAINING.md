@@ -8,7 +8,8 @@
 - `Recorder.swift` captures the chosen microphone into memory. `Format.swift` holds styles, snippets, list formatting and spoken corrections. Editing selected text by voice is an instruct run on a catalog model marked `edits`, in `Speech.swift`. Try it with `Talky --edit-test instruction.wav "text"`.
 - `Speech.swift` wraps the native session. `Catalog.swift` manages model discovery, verification and downloads.
 - `Resources/Info.plist` holds the version, build number, bundle ID and minimum OS. Preserve the bundle ID across releases.
-- `build.sh` pins the runtime. Update the tarball digest, contract header hash, upstream header and notices together. Check the upstream package integrity independently before updating.
+- `cross/` is the Windows and Linux edition, a separate Rust crate. It reads `Resources/Models.json` and the version in `Resources/Info.plist` at build time and shares no code with the Swift app. `app.rs` owns state, the tray menu and the threads for speech and clipboard. `keys.rs` is the hold and double tap logic, `platform.rs` the key, paste and window code per system, `tray.rs` the icon and menu, `check.rs` the built-in checks. `format.rs` and `lexicon.rs` are ports of their Swift namesakes with the same test cases, so change both sides together.
+- `build.sh` pins the runtime. `cross/build.rs` pins the Linux and Windows packages of the same runtime version the same way, and `cross/Cargo.lock` pins the crates. Update the tarball digest, contract header hash, upstream header and notices together. Check the upstream package integrity independently before updating.
 
 ## Local verification
 
@@ -18,12 +19,20 @@ Before shipping, check a clean first launch, model download and selection, micro
 
 Use `make install` for a local installation. It quits Talky and writes to /Applications. For repeated development installs, set SIGN_IDENTITY to a stable local signing identity before building to reduce permission resets. Public packages use ad hoc signing by default. Never include a personal development certificate in public builds.
 
+## Windows and Linux
+
+`cross/package.sh` runs the unit tests, builds, packages into `.dist.noindex` and runs `talky --smoke-test` from a freshly unpacked copy. It works on Linux and on Windows in Git Bash with 7-Zip. On a Mac, `cargo test` in `cross/` runs the shared logic against the macOS runtime, but there is no tray app to start. `cross/ci.sh` is what the hosted runners add: `--smoke-test --desktop` sends each offered key and reads it back, round-trips the clipboard and creates the tray icon, on Linux inside Xvfb. Then `--self-test` downloads Whisper Small through the app's own downloader and transcribes a sentence spoken by the system's speech synthesizer.
+
+The runners have no microphone and no user. Before shipping, check by hand on Windows and on a Linux X11 desktop: the tray icon and every menu, a model download and cancelling one, hold to dictate, double tap to lock, a single tap being discarded, Escape, paste into an editor and a browser, clipboard restore, each key choice, a recording after unplugging the microphone, a snippet and a dictionary entry from `config.json`, a broken `config.json`, idle unload, starting a second copy, and the Wayland notice on a Wayland session.
+
+When the runtime changes, update the three digests and the contract hash in `cross/build.rs` together with `build.sh`. Update crates with `cargo update` in `cross/` and commit `Cargo.lock`.
+
 ## Releases
 
 1. Update both version fields in Resources/Info.plist. Use a three-part release version and increment the numeric build. Add docs/releases/X.Y.Z.md and link it from CHANGELOG.md.
-2. Run `make package`. Verify the DMG and expanded PKG checks and inspect the three files under .dist.noindex. Test on a clean Mac when available.
-3. Merge to main and check the macOS workflow. Create an annotated tag `git tag -a vX.Y.Z -m "Talky X.Y.Z"` and push it with `git push origin vX.Y.Z`.
-4. The tag workflow verifies the version, builds both packages, and creates a draft GitHub release. Compare the draft notes and checksums, then publish. If hosted runners are unavailable, run `make package` from the exact tag and use `gh release create vX.Y.Z --verify-tag --draft --notes-file docs/releases/X.Y.Z.md .dist.noindex/*`.
+2. Run `make package`. Verify the DMG and expanded PKG checks and inspect the three files under .dist.noindex. Test on a clean Mac when available. The Windows and Linux packages take their version from the same Info.plist.
+3. Merge to main and check the build workflow, which covers macOS, Windows and Linux. Create an annotated tag `git tag -a vX.Y.Z -m "Talky X.Y.Z"` and push it with `git push origin vX.Y.Z`.
+4. The tag workflow verifies the version, builds the DMG and PKG on macOS, the zip on Windows and the tar.gz on Linux, and creates a draft GitHub release with these four files and one SHA256SUMS that covers them all. Compare the draft notes and checksums, then publish. If hosted runners are unavailable, run `make package` from the exact tag, and `cross/package.sh` on Windows and Linux. Collect the four packages in one folder, write the list with `shasum -a 256 Talky-* > SHA256SUMS` and use `gh release create vX.Y.Z --verify-tag --draft --notes-file docs/releases/X.Y.Z.md Talky-* SHA256SUMS`.
 5. Download the published assets into an empty directory and run `shasum -a 256 -c SHA256SUMS`. Never replace a published tag. Ship a patch release for corrections.
 
 Run `make clean` to remove generated artifacts. This leaves the installed app, preferences and models alone.

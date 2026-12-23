@@ -42,3 +42,4 @@ jobs:
             .dist.noindex/*.zip
             .dist.noindex/*.tar.gz
           if-no-files-found: error
+          include-hidden-files: true

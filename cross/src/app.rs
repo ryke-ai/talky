@@ -467,7 +467,15 @@ pub fn run() {
         let mut last = None;
         loop {
             match inbox.recv_timeout(Duration::from_millis(25)) {
-                Ok(event) => if !app.handle(event) { break },
+                Ok(event) => {
+                    // A clicked check item has toggled itself, so the menu is drawn again in any case.
+                    if matches!(event, Event::Menu(_)) {
+                        last = None;
+                    }
+                    if !app.handle(event) {
+                        break;
+                    }
+                }
                 Err(RecvTimeoutError::Disconnected) => break,
                 Err(RecvTimeoutError::Timeout) => {}
             }
