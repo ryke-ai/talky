@@ -224,7 +224,7 @@ struct Preferences: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(width: 644, height: 596)
+        .frame(width: 644, height: 644)
         .toggleStyle(.switch).controlSize(.small)
     }
 
@@ -284,6 +284,11 @@ struct Dictation: View {
                         }
                         .fixedSize()
                         .onChange(of: app.input) { _, id in app.inputName = devices.first { $0.0 == id }?.1 ?? "" }
+                    }
+                    Divider()
+                    Setting("Empfindlichkeit", "dial.medium.fill", .pink) {
+                        Text(app.gain == 0 ? "Normal" : String(format: "%+.0f dB", app.gain)).foregroundStyle(.secondary).monospacedDigit()
+                        Slider(value: $app.gain, in: -12...24, step: 3).frame(width: 190)
                     }
                     Divider()
                     Setting("Sprache", "globe", .blue) {

@@ -122,7 +122,7 @@ if arguments.contains("--smoke-test") {
     // Run through `open` so macOS attributes the check to Talky itself.
     print("paste \(CGPreflightPostEventAccess()), read \(AXIsProcessTrusted()), audible \(Media.audible()), rewrite \(Rewrite.problem ?? "ready")")
     // Two seconds from the chosen microphone, to prove that capture works.
-    let recorder = try Recorder(device: pref("input", ""))
+    let recorder = try Recorder(device: pref("input", ""), gain: pref("gain", 0.0))
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
     var done = false
     recorder.stop { samples in

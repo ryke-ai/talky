@@ -9,6 +9,12 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
     private let lock = NSLock()
     private var samples: [Float] = []
     private var power: Float = -160
+    private var factor: Float = 1
+    /// Amplification in decibels, applied to the audio as it arrives.
+    var gain: Double {
+        get { 20 * log10(Double(lock.withLock { factor })) }
+        set { lock.withLock { factor = Float(pow(10, newValue / 20)) } }
+    }
     private var observers: [NSObjectProtocol] = []
     private let started = Date()
     var duration: TimeInterval { -started.timeIntervalSinceNow }
@@ -26,8 +32,9 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
         devices.first { $0.uniqueID == id } ?? .default(for: .audio)
     }
 
-    init(device id: String) throws {
+    init(device id: String, gain: Double = 0) throws {
         super.init()
+        self.gain = gain
         guard let device = Self.device(id) else { throw Failure("Kein Mikrofon gefunden") }
         let input = try AVCaptureDeviceInput(device: device)
         output.audioSettings = [
@@ -51,6 +58,8 @@ final class Recorder: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
               format.mSampleRate == Self.rate, format.mChannelsPerFrame == 1, format.mFormatFlags & kAudioFormatFlagIsFloat != 0 else { return }
         var chunk = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / MemoryLayout<Float>.size)
         guard !chunk.isEmpty, CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: chunk.count * MemoryLayout<Float>.size, destination: &chunk) == kCMBlockBufferNoErr else { return }
+        let factor = lock.withLock { self.factor }
+        if factor != 1 { chunk = chunk.map { max(-1, min(1, $0 * factor)) } }
         let mean = chunk.reduce(0) { $0 + $1 * $1 } / Float(chunk.count)
         lock.withLock {
             samples += chunk

@@ -59,6 +59,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var format = pref("format", false) { didSet { prefs.set(format, forKey: "format") } }
     /// The chosen microphone's identifier and name. Empty follows the system default.
     @Published var input = pref("input", "") { didSet { prefs.set(input, forKey: "input") } }
+    /// Microphone sensitivity in decibels. Zero leaves the signal as it is.
+    @Published var gain = pref("gain", 0.0) { didSet { prefs.set(gain, forKey: "gain"); recorder?.gain = gain } }
     var inputName = pref("inputName", "") { didSet { prefs.set(inputName, forKey: "inputName") } }
     @Published var style: Style = stored("style", .plain) { didSet { store(style, "style") } }
     @Published var appStyles: [AppStyle] = stored("appStyles", []) { didSet { store(appStyles, "appStyles") } }
@@ -266,7 +268,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         idle?.cancel()
         finishLearning()
         do {
-            let audio = try Recorder(device: input)
+            let audio = try Recorder(device: input, gain: gain)
             audio.lost = { [weak self] in self?.stop() }
             recorder = audio
             self.editing = editing
@@ -350,7 +352,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     /// Shows the input level for a few seconds without transcribing anything.
     func testMicrophone() {
         guard recorder == nil, !busy, mic else { return }
-        guard let audio = try? Recorder(device: input) else { flash("Mikrofon nicht verfügbar"); return }
+        guard let audio = try? Recorder(device: input, gain: gain) else { flash("Mikrofon nicht verfügbar"); return }
         audio.lost = { [weak self] in self?.cancel() }
         (recorder, testing, meter.levels) = (audio, true, Meter.idle)
         timer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { _ in self.meter.push(audio.level) }

@@ -42,7 +42,7 @@ This uses the language model built into macOS 26 and later with Apple Intelligen
 ## Privacy and storage
 
 - Speech runs locally. Model downloads contact Hugging Face and are checked against the pinned file size and SHA-256 digest in [Models.json](Resources/Models.json). Models have their own licensing terms. Check each repository before use.
-- Audio is kept in memory while you speak and is never written to disk. You can choose the microphone under **Diktieren**. Talky falls back to the system default while the chosen one is unplugged.
+- Audio is kept in memory while you speak and is never written to disk. You can choose the microphone and its sensitivity under **Diktieren**. Talky falls back to the system default while the chosen one is unplugged.
 - A dictation is on the system clipboard until it has been pasted. Talky then restores the previous content unless **Zwischenablage wiederherstellen** is off or pasting was not possible. Talky marks the text as transient, but clipboard managers and Universal Clipboard may still retain or sync it. Avoid dictating secrets.
 - Once a day Talky asks the GitHub API for the newest release. It sends no data about you and never installs anything itself. Turn this off under **Allgemein**.
 - The dictionary, snippets, styles and usage counts (words, dictations, speaking time) are stored in local user preferences.

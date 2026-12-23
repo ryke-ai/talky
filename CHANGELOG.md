@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.9.1](docs/releases/1.9.1.md)
+
+Added a microphone sensitivity setting.
+
 ## [1.9.0](docs/releases/1.9.0.md)
 
 Added microphone selection with a test, spoken snippets, writing styles per app, optional formatting of lists and spoken corrections, and editing selected text by voice. Audio is no longer written to disk.
