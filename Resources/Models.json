@@ -42,11 +42,11 @@
     "url": "https://huggingface.co/handy-computer/whisper-large-v3-gguf/resolve/e3e29bee6389c7da4a141406f07bb80ddac5337c/whisper-large-v3-Q8_0.gguf"
   },
   {
-    "name": "Voxtral Mini 3B",
-    "file": "Voxtral-Mini-3B-2507-Q4_K_M.gguf",
-    "size": 2984721056,
-    "digest": "3a6717aa8f8989108d260cbd237584289eec43cc987e10133c33643515936205",
-    "url": "https://huggingface.co/handy-computer/Voxtral-Mini-3B-2507-gguf/resolve/3d4e8e74a2ada47b400b2957575b2a9c058efe80/Voxtral-Mini-3B-2507-Q4_K_M.gguf",
+    "name": "Gemma 4 E2B",
+    "file": "gemma-4-E2B-it-Q4_0.gguf",
+    "size": 2841481184,
+    "digest": "8e30dff3ac4c8434c49a7036fa15564bdbb6044e42bf04550bf1a096ad7e6a52",
+    "url": "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/2a8538c2e2d4687953a86c422c7c623cfd022880/gemma-4-E2B-it-Q4_0.gguf",
     "edits": true
   }
 ]

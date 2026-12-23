@@ -80,9 +80,9 @@ extension Talky {
     }
 
     /// Asks before an edit replaces the selection. Return accepts, Escape cancels.
-    func review(_ text: String, of original: String, in target: NSRunningApplication?) {
+    func review(_ text: String, of original: String, for command: String, in target: NSRunningApplication?) {
         review?.close()
-        let view = Review(text: text, original: original) { [weak self] accepted in
+        let view = Review(text: text, original: original, command: command) { [weak self] accepted in
             self?.review?.close()
             self?.review = nil
             guard accepted, let self, let target else { return }
@@ -477,12 +477,16 @@ struct Styles: View {
 
 /// Shows an edit before anything is replaced.
 struct Review: View {
-    let text, original: String
+    let text, original, command: String
     let done: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Vorschlag", systemImage: "wand.and.stars").font(.headline)
+            HStack(alignment: .firstTextBaseline) {
+                Label("Vorschlag", systemImage: "wand.and.stars").font(.headline)
+                // What Talky understood, so a misheard command is obvious.
+                Text("„\(command)“").font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
             ScrollView {
                 Text(text).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
@@ -512,7 +516,7 @@ struct Library: View {
     var body: some View {
         Form {
             Section {
-                ForEach(Model.catalog, content: row)
+                ForEach(Model.catalog.filter { $0.edits != true }, content: row)
                 if !downloads.error.isEmpty {
                     Label(downloads.error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
@@ -522,6 +526,13 @@ struct Library: View {
                 }
             } footer: {
                 Text("Downloads von Hugging Face · handy-computer")
+            }
+            Section {
+                ForEach(Model.catalog.filter { $0.edits == true }, content: row)
+            } header: {
+                Text("Markierten Text ändern")
+            } footer: {
+                Text("Wird nur für die Änderung geladen und danach sofort entladen.")
             }
             Section("Arbeitsspeicher") {
                 Picker("Automatisch entladen", selection: $app.timeout) {
@@ -538,7 +549,9 @@ struct Library: View {
 
     func row(_ item: Model) -> some View {
         LabeledContent {
-            if item.file == app.model, app.choices.contains(item.file) {
+            if item.edits == true, item.location != nil {
+                Label("Bereit", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            } else if item.file == app.model, app.choices.contains(item.file) {
                 Label("Aktiv", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else if app.choices.contains(item.file) {
                 Button("Auswählen") { app.model = item.file; app.unload() }.disabled(occupied)
@@ -555,7 +568,7 @@ struct Library: View {
             }
         } label: {
             Text(item.name)
-            Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file) + (item.edits == true ? " · ändert auch markierten Text" : ""))
+            Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file))
         }
     }
 }

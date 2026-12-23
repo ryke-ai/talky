@@ -37,7 +37,7 @@ With **Wörter aus Korrekturen vorschlagen** on, Talky watches the field it past
 
 Select text, hold **Control and Fn**, and say what to change, for example "kürze das" or "make this more formal". Talky shows the result and replaces the selection only after you press Return. Escape cancels. The menu bar has the same command.
 
-This needs the Voxtral Mini 3B model, a 3 GB download under **Modelle**. It runs in the same local speech runtime as dictation: the model hears your instruction, reads the selected text and returns the new version in about a second on a recent Mac. Nothing leaves the Mac. Without the model, the shortcut opens the model list and regular dictation is unaffected. Talky keeps the dictation model and Voxtral in memory side by side, so switching between dictating and editing does not wait for a model to load. Together they need about 5 GB until the idle timeout frees them. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. Check the result before you accept it: a small model can drop or invent details.
+This needs the Gemma 4 E2B model, a 2.8 GB download under **Modelle**. Your dictation model writes down the command, then Gemma rewrites the text, in about a second on a recent Mac. Gemma runs in a bundled llama.cpp helper that starts for this one answer and exits, so it leaves memory right away, and the dictation model makes room for it first: only one model is in memory at a time. Nothing leaves the Mac. Without the model, the shortcut opens the model list and regular dictation is unaffected. The window shows the command as Talky understood it. An answer that only repeats the command, or in which the model talks about itself, is discarded with a short notice. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. Check the result before you accept it: a small model can drop or invent details.
 
 ## Windows and Linux
 
@@ -93,7 +93,7 @@ make test
 open .build.noindex/Talky.app
 ```
 
-The build downloads the pinned transcribe.cpp Metal runtime from npm using curl and checks its SHA-256 digest. No Node installation is needed. The public C header and its [MIT license](include/LICENSE) come from [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0). The app bundles the runtime's license notices. No speech models ship in the app.
+The build downloads the pinned transcribe.cpp Metal runtime from npm using curl and checks its SHA-256 digest. No Node installation is needed. The public C header and its [MIT license](include/LICENSE) come from [transcribe.cpp v0.6.0](https://github.com/handy-computer/transcribe.cpp/tree/v0.6.0). The app also bundles a pinned [llama.cpp](https://github.com/ggml-org/llama.cpp) build for editing by voice, downloaded from its GitHub release and checked the same way. The app bundles the license notices of both. No speech models ship in the app.
 
 The Windows and Linux edition is a Rust crate in `cross/`. With Rust installed, `cross/package.sh` tests, builds and packages it on Linux, or on Windows from Git Bash. On Linux it needs the ALSA headers (`libasound2-dev`).
 

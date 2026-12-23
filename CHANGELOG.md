@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.11.0](docs/releases/1.11.0.md)
+
+Editing by voice now uses the dictation model for the command and Gemma 4 E2B, loaded only for the change, to rewrite the text. Voxtral is no longer used.
+
 ## [1.10.1](docs/releases/1.10.1.md)
 
 Editing by voice rewrites the selected text instead of answering it, keeps its language, and no longer swaps models in memory.

@@ -293,7 +293,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
                 if audio.duration >= 300 { self.stop() }
             }
             // Warm the model while the user is still speaking.
-            let name = editing ? Model.editor?.file ?? model : model
+            let name = model
             queue.async {
                 _ = try? self.speech.load(name)
                 let ready = self.speech.isLoaded
@@ -320,27 +320,28 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         audio.stop { samples in
             self.queue.async {
                 let result = Result {
-                    // An edit is one step: the model hears the instruction and returns the new text.
-                    guard editing else { return try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary) }
-                    guard let editor = Model.editor else { throw Failure("Modell zum Bearbeiten fehlt") }
-                    return Speech.tidy(try self.speech.decode(samples, model: editor.file, instruction: Speech.edit(selection)))
+                    let heard = try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary)
+                    guard editing else { return (heard, "") }
+                    // One model in memory at a time: the dictation model makes room for the editor.
+                    self.speech.unload()
+                    return (try Editor.rewrite(selection, command: heard), heard)
                 }
                 RunLoop.main.perform {
                     self.busy = false
                     self.ended = Date()
                     self.scheduleUnload()
                     switch result {
-                    case .success(let text) where editing:
+                    case .success(let (text, command)) where editing:
                         self.hide()
-                        self.review(text, of: selection, in: target)
-                    case .success(let heard):
+                        self.review(text, of: selection, for: command, in: target)
+                    case .success(let (heard, _)):
                         let text = self.polish(heard, for: target)
                         guard !text.isEmpty else { return }
                         self.stats.add(text, duration)
                         self.keep(text)
                         self.deliver(text, to: target)
                     case .failure(let error):
-                        self.hide()
+                        if editing { self.flash(error.localizedDescription) } else { self.hide() }
                         self.status?.button?.toolTip = error.localizedDescription
                     }
                 }
