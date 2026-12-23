@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.0](docs/releases/1.7.0.md)
+
+Added hands-free dictation: tap Fn twice to lock the recording and press Fn once to finish. Reorganised and trimmed the source.
+
 ## [1.6.2](docs/releases/1.6.2.md)
 
 Fixed unintended recording when pressing arrow keys on external keyboards. Added regression checks for all four arrows and Fn.

@@ -5,9 +5,9 @@
 <key>CFBundleIdentifier</key><string>local.talky.dictation</string>
 <key>CFBundleExecutable</key><string>Talky</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>9</string>
-<key>CFBundleShortVersionString</key><string>1.6.2</string>
+<key>CFBundleVersion</key><string>10</string>
+<key>CFBundleShortVersionString</key><string>1.7.0</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
-<key>NSMicrophoneUsageDescription</key><string>Talky nimmt dein Diktat beim Gedrückthalten auf und verarbeitet es lokal.</string>
+<key>NSMicrophoneUsageDescription</key><string>Talky nimmt dein Diktat auf und verarbeitet es lokal.</string>
 </dict></plist>

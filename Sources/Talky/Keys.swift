@@ -1,84 +1,97 @@
 import Cocoa
 import Carbon.HIToolbox
 
-final class Keys {
-    private var poll: Timer?
+enum Keys {
+    /// A press shorter than this counts as a tap.
+    static let tap = 0.3
+    /// How long a tap waits for the second one that locks the recording.
+    static let window = 0.4
 
     // Arrow keys can carry the same .function flag as Fn. Check the
     // specific hardware key instead of treating that flag as a key press.
-    static func fnDown(read: (CGKeyCode) -> Bool = {
-        CGEventSource.keyState(.hidSystemState, key: $0)
-    }) -> Bool {
+    static func fnDown(read: (CGKeyCode) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }) -> Bool {
         read(CGKeyCode(kVK_Function))
     }
 
-    func install(_ app: Talky) {
-        poll?.invalidate()
-        var previous = Keys.fnDown()
-        let timer = Timer(timeInterval:0.025,repeats:true) { [weak app] _ in
-            let down = Keys.fnDown()
+    /// Reports every Fn press and release. Polling needs no extra permission.
+    static func watch(_ change: @escaping (Bool) -> Void) -> Timer {
+        var previous = fnDown()
+        let timer = Timer(timeInterval: 0.025, repeats: true) { _ in
+            let down = fnDown()
             guard down != previous else { return }
             previous = down
-            app?.press(down)
+            change(down)
         }
-        RunLoop.main.add(timer,forMode:.common)
-        poll = timer
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
     }
 }
 
 extension Talky {
+    /// Hold Fn to dictate and release to finish. Tap Fn twice to keep
+    /// recording hands-free until the next press. A single tap is discarded.
     func press(_ down: Bool) {
         if down {
-            guard !held, !recording, !busy else { return }
-            held = true
-            start()
+            if let tap {
+                tap.cancel()
+                self.tap = nil
+                locked = true
+            } else if recording {
+                stop()
+            } else if !busy {
+                held = true
+                pressed = Date()
+                start()
+            }
         } else if held {
             held = false
-            stop()
+            guard recording else { return }
+            guard Date().timeIntervalSince(pressed) < Keys.tap else { stop(); return }
+            let work = DispatchWorkItem { [weak self] in self?.cancel() }
+            tap = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + Keys.window, execute: work)
         }
     }
 
     @objc func enablePaste() {
         // Only a deliberate click in Talky may start the macOS approval flow.
         guard !CGPreflightPostEventAccess() else { refresh(); return }
-        let requestedBefore = prefs.bool(forKey:"requestedPosting")
-        prefs.set(true,forKey:"requestedPosting")
+        let requestedBefore = prefs.bool(forKey: "requestedPosting")
+        prefs.set(true, forKey: "requestedPosting")
         let granted = CGRequestPostEventAccess()
         refresh()
-        if !granted && requestedBefore {
-            NSWorkspace.shared.open(URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-        }
+        if !granted && requestedBefore { openPrivacy("Accessibility") }
+    }
+
+    func openPrivacy(_ pane: String) {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")!)
     }
 
     func deliver(_ text: String, to target: NSRunningApplication?) {
         guard copy(text) else { return }
         refresh()
-        guard canPaste else { return }
-        guard let target, target != NSRunningApplication.current else { return }
-        paste(into:target, change:NSPasteboard.general.changeCount, attempts:20)
+        guard canPaste, let target, target != .current else { return }
+        paste(into: target, change: NSPasteboard.general.changeCount, attempts: 20)
     }
 
     // Wait for the pasteboard and for any physically held modifiers to clear.
     // Never replay a paste into a new app or after another copy.
-    func paste(into target: NSRunningApplication, change:Int, attempts:Int) {
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.04) {
-            guard change == NSPasteboard.general.changeCount, !self.recording, !self.busy else { return }
-            guard target.isActive, !target.isTerminated,
+    private func paste(into target: NSRunningApplication, change: Int, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            guard change == NSPasteboard.general.changeCount, !self.recording, !self.busy,
+                  target.isActive, !target.isTerminated,
                   target.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                  !IsSecureEventInputEnabled(), CGPreflightPostEventAccess() else {
-                return
-            }
-            if Keys.fnDown() || !NSEvent.modifierFlags.intersection([.command,.control,.option,.shift]).isEmpty {
-                if attempts > 0 { self.paste(into:target,change:change,attempts:attempts-1) }
-                return
-            }
-            guard let source = CGEventSource(stateID:.combinedSessionState),
-                  let down = CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:true),
-                  let up = CGEvent(keyboardEventSource:source,virtualKey:CGKeyCode(kVK_ANSI_V),keyDown:false)
+                  !IsSecureEventInputEnabled(), CGPreflightPostEventAccess()
             else { return }
-            for event in [down,up] {
-                event.flags = .maskCommand
-                event.postToPid(target.processIdentifier)
+            if Keys.fnDown() || !NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                if attempts > 0 { self.paste(into: target, change: change, attempts: attempts - 1) }
+                return
+            }
+            let source = CGEventSource(stateID: .combinedSessionState)
+            for keyDown in [true, false] {
+                let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: keyDown)
+                event?.flags = .maskCommand
+                event?.postToPid(target.processIdentifier)
             }
         }
     }

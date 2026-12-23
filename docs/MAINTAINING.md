@@ -2,8 +2,8 @@
 
 ## Layout
 
-- `Sources/Talky/main.swift` owns recording, preferences, menu bar and the serial transcription queue.
-- `Keys.swift` handles Fn and guarded paste. `Views.swift` owns preferences and the recording overlay.
+- `Sources/Talky/Talky.swift` owns recording, preferences, menu bar and the serial transcription queue. `main.swift` holds the entry point and the built-in checks.
+- `Keys.swift` handles Fn, including the double tap that locks a recording, and guarded paste. `Views.swift` owns preferences and the recording overlay.
 - `Speech.swift` wraps the native session. `Catalog.swift` manages model discovery, verification and downloads.
 - `Resources/Info.plist` holds the version, build number, bundle ID and minimum OS. Preserve the bundle ID across releases.
 - `build.sh` pins the runtime. Update the tarball digest, contract header hash, upstream header and notices together. Check the upstream package integrity independently before updating.
@@ -12,7 +12,7 @@
 
 Run `make test` for bundle verification, catalog checks, key state checks and backend initialization. With Cohere Transcribe 2 installed, run `./Tests/smoke.sh /path/de.wav /path/en.wav` using two short mono 16 kHz WAV files containing non-sensitive speech. Inspect the printed transcripts. The test verifies session unloading and shutdown. Test audio and logs stay out of version control.
 
-Before shipping, check a clean first launch, model download and selection, microphone denial, Fn release, paste with and without permission, switching apps during transcription, history deletion and idle unload. Confirm the meter vanishes on release. Do not record user transcripts in a bug report.
+Before shipping, check a clean first launch, model download and selection, microphone denial, Fn release, double tap to lock and Fn to finish, a single tap being discarded, paste with and without permission, switching apps during transcription, history deletion and idle unload. Confirm the meter vanishes on release. Do not record user transcripts in a bug report.
 
 Use `make install` for a local installation. It quits Talky and writes to /Applications. For repeated development installs, set SIGN_IDENTITY to a stable local signing identity before building to reduce permission resets. Public packages use ad hoc signing by default. Never include a personal development certificate in public builds.
 
