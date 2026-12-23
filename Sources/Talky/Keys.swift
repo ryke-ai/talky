@@ -9,18 +9,20 @@ enum Keys {
 
     // Arrow keys can carry the same .function flag as Fn. Check the
     // specific hardware key instead of treating that flag as a key press.
-    static func fnDown(read: (CGKeyCode) -> Bool = { CGEventSource.keyState(.hidSystemState, key: $0) }) -> Bool {
+    static func fnDown(read: (CGKeyCode) -> Bool = down) -> Bool {
         read(CGKeyCode(kVK_Function))
     }
 
-    /// Reports every Fn press and release. Polling needs no extra permission.
-    static func watch(_ change: @escaping (Bool) -> Void) -> Timer {
-        var previous = fnDown()
+    static func down(_ key: CGKeyCode) -> Bool { CGEventSource.keyState(.hidSystemState, key: key) }
+
+    /// Reports every Fn press and release, and Escape presses. Polling needs no extra permission.
+    static func watch(fn: @escaping (Bool) -> Void, escape: @escaping () -> Void) -> Timer {
+        var (wasFn, wasEscape) = (fnDown(), false)
         let timer = Timer(timeInterval: 0.025, repeats: true) { _ in
-            let down = fnDown()
-            guard down != previous else { return }
-            previous = down
-            change(down)
+            let (isFn, isEscape) = (fnDown(), down(CGKeyCode(kVK_Escape)))
+            if isEscape, !wasEscape { escape() }
+            if isFn != wasFn { fn(isFn) }
+            (wasFn, wasEscape) = (isFn, isEscape)
         }
         RunLoop.main.add(timer, forMode: .common)
         return timer

@@ -265,7 +265,7 @@ struct Dictation: View {
             .help(app.recording ? "Aufnahme beenden" : "Aufnahme starten")
             VStack(alignment: .leading, spacing: 5) {
                 Text(state).font(.headline)
-                Text(app.mic ? "Fn halten und sprechen – oder zweimal tippen und frei sprechen." : "Zum Freigeben auf das Mikrofon klicken.")
+                Text(app.mic ? app.recording ? "Esc verwirft die Aufnahme." : "Fn halten und sprechen – oder zweimal tippen und frei sprechen." : "Zum Freigeben auf das Mikrofon klicken.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()

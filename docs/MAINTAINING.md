@@ -12,7 +12,7 @@
 
 Run `make test` for bundle verification, catalog checks, key state checks and backend initialization. With Cohere Transcribe 2 installed, run `./Tests/smoke.sh /path/de.wav /path/en.wav` using two short mono 16 kHz WAV files containing non-sensitive speech. Inspect the printed transcripts. The test verifies session unloading and shutdown. Test audio and logs stay out of version control.
 
-Before shipping, check a clean first launch, model download and selection, microphone denial, Fn release, double tap to lock and Fn to finish, a single tap being discarded, paste with and without permission, switching apps during transcription, history deletion and idle unload. Confirm the meter vanishes on release. Do not record user transcripts in a bug report.
+Before shipping, check a clean first launch, model download and selection, microphone denial, Fn release, double tap to lock and Fn to finish, a single tap being discarded, Escape discarding a recording, paste with and without permission, switching apps during transcription, history deletion and idle unload. Confirm the meter vanishes on release. Do not record user transcripts in a bug report.
 
 Use `make install` for a local installation. It quits Talky and writes to /Applications. For repeated development installs, set SIGN_IDENTITY to a stable local signing identity before building to reduce permission resets. Public packages use ad hoc signing by default. Never include a personal development certificate in public builds.
 

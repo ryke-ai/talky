@@ -2,7 +2,7 @@
 
 [![macOS build](https://github.com/ryke-ai/talky/actions/workflows/ci.yml/badge.svg)](https://github.com/ryke-ai/talky/actions/workflows/ci.yml) · [Download](https://github.com/ryke-ai/talky/releases/latest) · [Feature backlog](https://github.com/ryke-ai/talky/issues?q=is%3Aissue%20is%3Aopen%20label%3Aenhancement)
 
-Local dictation for Apple silicon Macs. Hold **Fn** in a text field, speak, then release. Or tap Fn twice to record hands-free and press it once to finish. Talky closes the small level meter immediately and transcribes on the Mac. It copies the result and can send ⌘V to the original app while it is still active.
+Local dictation for Apple silicon Macs. Hold **Fn** in a text field, speak, then release. Or tap Fn twice to record hands-free and press it once to finish. Escape discards a recording. Talky closes the small level meter immediately and transcribes on the Mac. It copies the result and can send ⌘V to the original app while it is still active.
 
 Requires macOS 14 or newer. The interface is in German. Speech recognition supports automatic language detection and manual language selection.
 

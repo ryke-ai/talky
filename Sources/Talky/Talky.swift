@@ -88,7 +88,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         status.menu = menu
         self.status = status
 
-        fn = Keys.watch { [weak self] in self?.press($0) }
+        fn = Keys.watch(fn: { [weak self] in self?.press($0) }, escape: { [weak self] in self?.cancel() })
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in self.cancel() }
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             if self.window?.isVisible == true { self.refresh() }

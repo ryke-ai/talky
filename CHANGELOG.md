@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.7.1](docs/releases/1.7.1.md)
+
+Press Escape while recording to discard the dictation.
+
 ## [1.7.0](docs/releases/1.7.0.md)
 
 Added hands-free dictation: tap Fn twice to lock the recording and press Fn once to finish. Reorganised and trimmed the source.
