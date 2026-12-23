@@ -40,7 +40,8 @@ final class Speech {
         model = name
     }
 
-    func decode(_ url: URL, model: String, language: String, clean: Bool) throws -> String {
+    /// `vocabulary` biases models that support custom terms. Others ignore it.
+    func decode(_ url: URL, model: String, language: String, clean: Bool, vocabulary: [String] = []) throws -> String {
         let file = try AVAudioFile(forReading: url)
         guard file.length > 0, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
             throw Failure("Keine Aufnahme")
@@ -53,9 +54,14 @@ final class Speech {
         var params = transcribe_run_params()
         transcribe_run_params_init(&params)
         if clean { params.transcript_style = TRANSCRIBE_TRANSCRIPT_STYLE_CLEAN }
-        try language.withCString {
-            params.language = language.isEmpty ? nil : $0
-            try check(transcribe_run(session, data, Int32(buffer.frameLength), &params))
+        let terms = vocabulary.prefix(40).map { UnsafePointer(strdup($0)) }
+        defer { terms.forEach { free(UnsafeMutablePointer(mutating: $0)) } }
+        try terms.withUnsafeBufferPointer { list in
+            if !terms.isEmpty { (params.vocabulary, params.n_vocabulary) = (list.baseAddress, Int32(list.count)) }
+            try language.withCString {
+                params.language = language.isEmpty ? nil : $0
+                try check(transcribe_run(session, data, Int32(buffer.frameLength), &params))
+            }
         }
         let text = String(cString: transcribe_full_text(session)).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw Failure("Keine Sprache erkannt") }

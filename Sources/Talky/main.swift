@@ -30,6 +30,24 @@ func checkKeys() {
     precondition(test.locked && test.recording)
 }
 
+/// Checks dictionary correction and learning. Avoids the system spell checker.
+func checkLexicon() {
+    precondition(Lexicon.distance("Wodley", "Wodlei") == 1 && Lexicon.distance("", "abc") == 3)
+    let terms = [Term(word: "Talky", heard: ["Talkie", "Torky"]), Term(word: "Cloudlei", heard: ["Cloud lay"])]
+    precondition(Lexicon.correct("Das ist talkie, oder Torky? Cloud Lay und Talkies.", with: terms) == "Das ist Talky, oder Talky? Cloudlei und Talkies.")
+    precondition(Lexicon.correct("Kein Treffer hier.", with: []) == "Kein Treffer hier.")
+
+    let old = Lexicon.words("Ich nutze Talkie, jeden Tag bei Cloud lay.")
+    let edited = Lexicon.changes(from: old, to: Lexicon.words("Ich nutze Talky, jeden Tag bei Cloudlei. Und noch mehr Text"))
+    precondition(edited.pairs.map(\.heard) == ["Talkie", "Cloud lay"] && edited.pairs.map(\.word) == ["Talky", "Cloudlei"])
+    precondition(edited.kept == 5)
+    precondition(Lexicon.changes(from: old, to: old + ["weiter", "getippt"]).pairs.isEmpty)
+    precondition(Lexicon.changes(from: old, to: []).kept == 0)
+
+    let added = [Term]().adding(" Talky ", heard: "Talkie", learned: true).adding("Talky", heard: "talkie").adding("Talkie", heard: "Talky")
+    precondition(added.count == 2 && added[1].heard == ["Talkie"] && added[0].heard.isEmpty)
+}
+
 let arguments = CommandLine.arguments
 if arguments.contains("--smoke-test") {
     precondition(Model.catalog.contains { $0.file == Model.primary })
@@ -40,8 +58,9 @@ if arguments.contains("--smoke-test") {
         precondition(item.size > 0 && item.digest.count == 64 && item.digest.allSatisfy(\.isHexDigit))
     }
     checkKeys()
+    checkLexicon()
     try Speech().check(transcribe_init_backends_default())
-    print("Catalog, Fn state and native backend OK")
+    print("Catalog, Fn state, dictionary and native backend OK")
 } else if arguments.count == 4, arguments[1] == "--self-test" {
     _ = NSApplication.shared
     checkKeys()
@@ -50,7 +69,7 @@ if arguments.contains("--smoke-test") {
     guard let file = item.location else { throw Failure("Install Cohere Transcribe 2 first") }
     try item.verify(file)
     for file in arguments.suffix(2) {
-        print(try test.speech.decode(URL(fileURLWithPath: file), model: Model.primary, language: "", clean: true))
+        print(try test.speech.decode(URL(fileURLWithPath: file), model: Model.primary, language: "", clean: true, vocabulary: ["Talky", "Cloudlei"]))
         test.loaded = true
         test.ended = Date(timeIntervalSinceNow: 0.15 - Double(test.timeout))
         test.scheduleUnload()
@@ -63,6 +82,9 @@ if arguments.contains("--smoke-test") {
     test.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
     precondition(!test.speech.isLoaded)
     print("Shutdown released model")
+} else if arguments.contains("--check-access") {
+    // Run through `open` so macOS attributes the check to Talky itself.
+    print("paste \(CGPreflightPostEventAccess()), read \(AXIsProcessTrusted()), audible \(Media.audible())")
 } else {
     let app = NSApplication.shared
     let delegate = Talky()

@@ -1,8 +1,13 @@
 import SwiftUI
 import AVFoundation
+import ServiceManagement
 
 let prefs = UserDefaults.standard
 func pref<T>(_ key: String, _ fallback: T) -> T { prefs.object(forKey: key) as? T ?? fallback }
+func stored<T: Decodable>(_ key: String, _ fallback: T) -> T {
+    prefs.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) } ?? fallback
+}
+func store<T: Encodable>(_ value: T, _ key: String) { prefs.set(try? JSONEncoder().encode(value), forKey: key) }
 
 struct Entry: Codable, Identifiable {
     var id = UUID()
@@ -10,30 +15,51 @@ struct Entry: Codable, Identifiable {
     let text: String
 }
 
+struct Stats: Codable {
+    var words = 0, count = 0
+    var seconds = 0.0
+    /// Time saved against typing 40 words a minute.
+    var saved: TimeInterval { max(0, Double(words) / 40 * 60 - seconds) }
+    mutating func add(_ text: String, _ duration: TimeInterval) {
+        words += Lexicon.words(text).count
+        count += 1
+        seconds += duration
+    }
+}
+
 enum Tab: String, CaseIterable {
-    case dictate = "Diktieren", models = "Modelle", history = "Verlauf"
+    case dictate = "Diktieren", words = "Wörterbuch", models = "Modelle", history = "Verlauf", general = "Allgemein"
     var symbol: String {
         switch self {
         case .dictate: "waveform"
+        case .words: "character.book.closed"
         case .models: "square.stack.3d.up"
         case .history: "clock.arrow.circlepath"
+        case .general: "gearshape"
         }
     }
 }
 
 final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
+    static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+
     // Settings
     @Published var model = pref("model", Model.primary) { didSet { prefs.set(model, forKey: "model") } }
     @Published var language = pref("language", "") { didSet { prefs.set(language, forKey: "language") } }
     @Published var clean = pref("clean", true) { didSet { prefs.set(clean, forKey: "clean") } }
     @Published var remember = pref("remember", true) { didSet { prefs.set(remember, forKey: "remember") } }
     @Published var overlay = pref("overlay", true) { didSet { prefs.set(overlay, forKey: "overlay") } }
+    @Published var sounds = pref("sounds", true) { didSet { prefs.set(sounds, forKey: "sounds") } }
+    @Published var pause = pref("pause", false) { didSet { prefs.set(pause, forKey: "pause") } }
+    @Published var restore = pref("restore", true) { didSet { prefs.set(restore, forKey: "restore") } }
+    @Published var learn = pref("learn", true) { didSet { prefs.set(learn, forKey: "learn") } }
+    @Published var updates = pref("updates", true) { didSet { prefs.set(updates, forKey: "updates") } }
     @Published var timeout = pref("timeout", 300) {
         didSet { prefs.set(timeout, forKey: "timeout"); scheduleUnload() }
     }
-    @Published var history = (try? JSONDecoder().decode([Entry].self, from: prefs.data(forKey: "history") ?? Data())) ?? [] {
-        didSet { prefs.set(try? JSONEncoder().encode(history), forKey: "history") }
-    }
+    @Published var history: [Entry] = stored("history", []) { didSet { store(history, "history") } }
+    @Published var terms: [Term] = stored("terms", []) { didSet { store(terms, "terms") } }
+    @Published var stats: Stats = stored("stats", Stats()) { didSet { store(stats, "stats") } }
 
     // State
     @Published var recording = false { didSet { update() } }
@@ -42,21 +68,29 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var loaded = false
     @Published var mic = false
     @Published var canPaste = false
+    @Published var login = false
     @Published var choices = Model.installed
     @Published var tab = Tab.dictate
     @Published var copied: UUID?
     @Published var message = ""
+    @Published var release: Release? { didSet { update() } }
+    @Published var current = false
     let meter = Meter()
     let downloads = Downloads()
     let speech = Speech()
     let queue = DispatchQueue(label: "talky.speech", qos: .userInitiated)
     var ended = Date()
+    var last: String?
 
     // Fn handling, see Keys.swift
     var held = false
     var pressed = Date()
     var tap: DispatchWorkItem?
     var fn: Timer?
+
+    // Learning from corrections, see Lexicon.swift
+    var watch: Watch?
+    var watcher: Timer?
 
     var status: NSStatusItem?
     var window: NSWindow?
@@ -65,8 +99,11 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     var timer: Timer?
     var dismissal: DispatchWorkItem?
     var idle: DispatchWorkItem?
+    /// `nil` until this recording has looked for playing media.
+    var pausedMedia: Bool?
     lazy var toggleItem = item("Aufnahme starten", #selector(toggle), "mic")
     lazy var permissionItem = item("Automatisches Einfügen aktivieren …", #selector(openPreferences), "text.cursor")
+    lazy var releaseItem = item("", #selector(openRelease), "arrow.down.circle")
 
     // MARK: Menu bar
 
@@ -77,7 +114,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         status.button?.image = Self.mark
         let menu = NSMenu()
         let entries: [NSMenuItem] = [
-            .sectionHeader(title: "Talky"), toggleItem, permissionItem, .separator(),
+            .sectionHeader(title: "Talky"), toggleItem, permissionItem, releaseItem, .separator(),
+            item("Letztes Diktat einfügen", #selector(pasteLast), "text.insert"),
             item("Letztes Diktat kopieren", #selector(copyLast), "doc.on.doc"),
             item("Verlauf", #selector(openHistory), "clock.arrow.circlepath"),
             item("Einstellungen …", #selector(openPreferences), "gearshape", key: ","),
@@ -93,8 +131,10 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             if self.window?.isVisible == true { self.refresh() }
         }
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in self.checkForUpdate() }
         refresh()
         update()
+        checkForUpdate()
         if !choices.contains(model) {
             tab = .models
             settings()
@@ -128,38 +168,62 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         return item
     }
 
-    /// Mirrors the recording state in the menu. The menu bar icon itself never changes.
+    /// Mirrors the current state in the menu. The menu bar icon itself never changes.
     func update() {
         toggleItem.title = recording ? "Aufnahme beenden" : busy ? "Transkribiere …" : "Aufnahme starten"
         toggleItem.action = busy ? nil : #selector(toggle)
         toggleItem.image = NSImage(systemSymbolName: recording ? "stop.circle" : "mic", accessibilityDescription: nil)
+        releaseItem.title = "Talky \(release?.version ?? "") ist verfügbar …"
+        releaseItem.isHidden = release == nil
         status?.button?.toolTip = recording ? "Talky nimmt auf" : "Talky"
         if status?.isVisible == false { status?.isVisible = true }
     }
 
     func refresh() {
         // Assign only on change so an open settings window is not redrawn every poll.
-        let (allowed, posting) = (AVCaptureDevice.authorizationStatus(for: .audio) == .authorized, CGPreflightPostEventAccess())
+        let allowed = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        let posting = CGPreflightPostEventAccess()
+        let starts = SMAppService.mainApp.status == .enabled
         if allowed != mic { mic = allowed }
         if posting != canPaste { canPaste = posting }
+        if starts != login { login = starts }
         permissionItem.isHidden = posting
+    }
+
+    func setLogin(_ enabled: Bool) {
+        if enabled { try? SMAppService.mainApp.register() } else { try? SMAppService.mainApp.unregister() }
+        refresh()
     }
 
     @objc func openHistory() { tab = .history; settings() }
     @objc func openPreferences() { tab = .dictate; settings() }
     @objc func quit() { NSApp.terminate(nil) }
     @objc func copyLast() {
-        if let entry = history.first { copy(entry.text) }
-        flash(history.isEmpty ? "Verlauf leer" : HUD.copied)
+        if let text = last ?? history.first?.text { copy(text); flash(HUD.copied) } else { flash("Verlauf leer") }
+    }
+    /// Inserts the last dictation again, for when it landed in the wrong place.
+    @objc func pasteLast() {
+        guard let text = last ?? history.first?.text else { flash("Verlauf leer"); return }
+        deliver(text, to: NSWorkspace.shared.frontmostApplication)
     }
     /// Menu and button recordings are hands-free: they run until stopped.
     @objc func toggle() {
         if recording { stop() } else { start(); locked = recording }
     }
 
-    @discardableResult func copy(_ text: String) -> Bool {
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setString(text, forType: .string)
+    @discardableResult func copy(_ text: String, transient: Bool = false) -> Bool {
+        let board = NSPasteboard.general
+        board.clearContents()
+        // Asks clipboard managers not to keep text that is about to be replaced again.
+        if transient { board.setString("", forType: .init("org.nspasteboard.TransientType")) }
+        return board.setString(text, forType: .string)
+    }
+
+    /// Feedback for hands-free dictation, where nobody is watching the overlay.
+    func cue(_ name: NSSound.Name) {
+        guard sounds, let sound = NSSound(named: name) else { return }
+        sound.volume = 0.4
+        sound.play()
     }
 
     // MARK: Recording
@@ -169,6 +233,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         guard mic else { settings(); return }
         guard Model.installed.contains(model) else { tab = .models; settings(); return }
         idle?.cancel()
+        finishLearning()
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("talky-\(UUID()).wav")
         do {
             let audio = try AVAudioRecorder(url: url, settings: [
@@ -185,6 +250,10 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
                 audio.updateMeters()
                 let level = max(3, min(23, CGFloat(audio.averagePower(forChannel: 0) + 55) * 0.55))
                 self.meter.levels = Array(self.meter.levels.dropFirst()) + [level]
+                // Wait until this is clearly a dictation and not Fn used with another key.
+                if self.pausedMedia == nil, self.held || self.locked, audio.currentTime > 0.35 {
+                    self.pausedMedia = self.pause && self.canPaste && Media.pause()
+                }
                 if !audio.isRecording || audio.currentTime >= 300 { self.stop() }
             }
             // Warm the model while the user is still speaking.
@@ -204,6 +273,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     func stop() {
         guard let audio = recorder else { return }
         let duration = audio.currentTime
+        if locked { cue("Pop") }
         audio.stop()
         reset()
         guard duration > 0.25 else { audio.deleteRecording(); scheduleUnload(); return }
@@ -211,15 +281,19 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         // Hands-free recordings may outlive an app switch, so paste where the user is now.
         let target = NSWorkspace.shared.frontmostApplication
         let (url, name, language, clean) = (audio.url, model, language, clean && Model.canClean(model))
+        let vocabulary = terms.map(\.word)
         queue.async {
             defer { try? FileManager.default.removeItem(at: url) }
-            let result = Result { try self.speech.decode(url, model: name, language: language, clean: clean) }
+            let result = Result { try self.speech.decode(url, model: name, language: language, clean: clean, vocabulary: vocabulary) }
             RunLoop.main.perform {
                 self.busy = false
                 self.ended = Date()
                 self.scheduleUnload()
                 switch result {
-                case .success(let text):
+                case .success(let heard):
+                    let text = Lexicon.correct(heard, with: self.terms)
+                    self.last = text
+                    self.stats.add(text, duration)
                     self.deliver(text, to: target)
                     if self.remember { self.history = Array(([Entry(text: text)] + self.history).prefix(30)) }
                 case .failure(let error):
@@ -229,8 +303,10 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         }
     }
 
+    /// Discards the recording.
     func cancel() {
         guard let recorder else { return }
+        if locked { cue("Funk") }
         recorder.stop()
         recorder.deleteRecording()
         reset()
@@ -240,7 +316,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     private func reset() {
         timer?.invalidate()
         tap?.cancel()
-        (timer, tap, recorder) = (nil, nil, nil)
+        if pausedMedia == true { Media.toggle() }
+        (timer, tap, recorder, pausedMedia) = (nil, nil, nil, nil)
         (held, locked, recording) = (false, false, false)
         hide()
     }
@@ -262,5 +339,34 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         let work = DispatchWorkItem { [weak self] in self?.unload() }
         idle = work
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, Double(timeout) + ended.timeIntervalSinceNow), execute: work)
+    }
+
+    // MARK: Updates
+
+    struct Release: Decodable {
+        let tag_name: String
+        let html_url: URL
+        var version: String { String(tag_name.dropFirst()) }
+    }
+
+    /// Asks GitHub for the newest release, at most once a day unless forced.
+    func checkForUpdate(force: Bool = false) {
+        let now = Date().timeIntervalSince1970
+        guard force || (updates && now - prefs.double(forKey: "updateChecked") > 86_400) else { return }
+        prefs.set(now, forKey: "updateChecked")
+        let url = URL(string: "https://api.github.com/repos/ryke-ai/talky/releases/latest")!
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            guard let data, let latest = try? JSONDecoder().decode(Release.self, from: data),
+                  latest.html_url.scheme == "https", latest.html_url.host == "github.com" else { return }
+            DispatchQueue.main.async {
+                let newer = latest.version.compare(Self.version, options: .numeric) == .orderedDescending
+                self.release = newer ? latest : nil
+                self.current = !newer
+            }
+        }.resume()
+    }
+
+    @objc func openRelease() {
+        if let release { NSWorkspace.shared.open(release.html_url) }
     }
 }

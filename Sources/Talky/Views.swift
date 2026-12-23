@@ -181,8 +181,10 @@ struct Preferences: View {
                     .padding(.horizontal, 24).padding(.top, 34).padding(.bottom, 18)
                 switch app.tab {
                 case .dictate: Dictation(app: app)
+                case .words: Words(app: app)
                 case .models: Library(app: app, downloads: app.downloads)
                 case .history: History(app: app)
+                case .general: General(app: app)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -358,11 +360,106 @@ struct Library: View {
     }
 }
 
+struct Words: View {
+    @ObservedObject var app: Talky
+    @State private var word = ""
+    @State private var heard = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Surface {
+                Setting("Aus Korrekturen lernen", "sparkles", .purple) { Toggle("Aus Korrekturen lernen", isOn: $app.learn) }
+            }
+            Text(app.canPaste
+                ? "Korrigierst du ein Wort direkt nach dem Diktat, merkt sich Talky die Schreibweise. Dafür liest Talky kurz das Textfeld, in das es eingefügt hat. Nichts verlässt deinen Mac."
+                : "Lernen braucht das automatische Einfügen. Wörter kannst du trotzdem selbst eintragen.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                TextField("Wort oder Name", text: $word)
+                TextField("Statt (optional)", text: $heard)
+                Button("Hinzufügen", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
+            }.textFieldStyle(.roundedBorder).controlSize(.regular).onSubmit(add)
+            if app.terms.isEmpty {
+                ContentUnavailableView("Noch keine Wörter", systemImage: "character.book.closed", description: Text("Namen und Fachbegriffe, die Talky richtig schreiben soll."))
+            } else {
+                ScrollView {
+                    Surface {
+                        ForEach(app.terms) { term in
+                            if term.id != app.terms.first?.id { Divider() }
+                            row(term)
+                        }
+                    }.padding(.bottom, 20)
+                }
+            }
+        }.padding(.horizontal, 24)
+    }
+
+    func row(_ term: Term) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(term.word).fontWeight(.medium)
+                if !term.heard.isEmpty {
+                    Text("statt " + term.heard.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if term.learned { Label("Gelernt", systemImage: "sparkles").font(.caption).foregroundStyle(.purple) }
+            Button { app.terms.removeAll { $0.id == term.id } } label: { Image(systemName: "trash") }
+                .buttonStyle(.borderless).help("Löschen")
+        }.frame(minHeight: 44)
+    }
+
+    func add() {
+        app.terms = app.terms.adding(word, heard: heard)
+        (word, heard) = ("", "")
+    }
+}
+
+struct General: View {
+    @ObservedObject var app: Talky
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Surface {
+                Setting("Beim Anmelden starten", "power", .green) {
+                    Toggle("Beim Anmelden starten", isOn: Binding(get: { app.login }, set: app.setLogin))
+                }
+                Divider()
+                Setting("Töne beim freihändigen Diktieren", "speaker.wave.2.fill", .pink) { Toggle("Töne", isOn: $app.sounds) }
+            }
+            Surface {
+                Setting("Zwischenablage wiederherstellen", "doc.on.clipboard", .blue) { Toggle("Zwischenablage wiederherstellen", isOn: $app.restore) }
+                Divider()
+                Setting("Medien beim Diktieren pausieren", "playpause.fill", .orange) { Toggle("Medien pausieren", isOn: $app.pause) }
+            }
+            Text("Nach dem Einfügen liegt wieder in der Zwischenablage, was vorher dort war. Das Diktat bleibt im Verlauf. Beides braucht das automatische Einfügen.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Surface {
+                Setting("Täglich nach Updates suchen", "arrow.triangle.2.circlepath", .indigo) { Toggle("Updates", isOn: $app.updates) }
+                Divider()
+                Setting(app.release.map { "Talky \($0.version) ist verfügbar" } ?? "Talky \(Talky.version)", "shippingbox.fill", .teal) {
+                    if app.release != nil {
+                        Button("Herunterladen") { app.openRelease() }.buttonStyle(.borderedProminent).tint(.indigo)
+                    } else {
+                        if app.current { Text("Aktuell").foregroundStyle(.secondary) }
+                        Button("Jetzt prüfen") { app.checkForUpdate(force: true) }
+                    }
+                }
+            }
+        }.padding(.horizontal, 24)
+    }
+}
+
 struct History: View {
     @ObservedObject var app: Talky
 
     var body: some View {
         VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                stat("\(app.stats.words)", "Wörter diktiert")
+                stat("\(app.stats.count)", "Diktate")
+                stat(Duration.seconds(app.stats.saved).formatted(.units(allowed: [.hours, .minutes], width: .narrow)), "gespart")
+            }
             Surface {
                 Setting("Letzte 30 Diktate speichern", "clock", .teal) { Toggle("Verlauf speichern", isOn: $app.remember) }
             }
@@ -391,6 +488,16 @@ struct History: View {
             }.buttonStyle(.borderless).padding(.vertical, 10)
             Text(item.text).lineSpacing(3).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 14)
         }
+    }
+
+    func stat(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(size: 20, weight: .bold, design: .rounded)).monospacedDigit()
+            Text(label).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity).padding(.vertical, 10)
+        .background(.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+        .help("Gespart gegenüber Tippen mit 40 Wörtern pro Minute.")
     }
 
     func clear() {

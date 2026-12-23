@@ -38,6 +38,7 @@ extension Talky {
                 tap.cancel()
                 self.tap = nil
                 locked = true
+                cue("Tink")
             } else if recording {
                 stop()
             } else if !busy {
@@ -70,15 +71,24 @@ extension Talky {
     }
 
     func deliver(_ text: String, to target: NSRunningApplication?) {
-        guard copy(text) else { return }
         refresh()
-        guard canPaste, let target, target != .current else { return }
-        paste(into: target, change: NSPasteboard.general.changeCount, attempts: 20)
+        let pastes = canPaste && target != nil && target != NSRunningApplication.current
+        let saved = restore && pastes ? NSPasteboard.general.snapshot() : nil
+        guard copy(text, transient: saved != nil), pastes, let target else { return }
+        let change = NSPasteboard.general.changeCount
+        paste(into: target, change: change, attempts: 20) {
+            self.observe(text, in: target)
+            guard let saved else { return }
+            // Give the app time to read the pasteboard, then hand back what was there.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if NSPasteboard.general.changeCount == change { NSPasteboard.general.restore(saved) }
+            }
+        }
     }
 
     // Wait for the pasteboard and for any physically held modifiers to clear.
     // Never replay a paste into a new app or after another copy.
-    private func paste(into target: NSRunningApplication, change: Int, attempts: Int) {
+    private func paste(into target: NSRunningApplication, change: Int, attempts: Int, done: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             guard change == NSPasteboard.general.changeCount, !self.recording, !self.busy,
                   target.isActive, !target.isTerminated,
@@ -86,7 +96,7 @@ extension Talky {
                   !IsSecureEventInputEnabled(), CGPreflightPostEventAccess()
             else { return }
             if Keys.fnDown() || !NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
-                if attempts > 0 { self.paste(into: target, change: change, attempts: attempts - 1) }
+                if attempts > 0 { self.paste(into: target, change: change, attempts: attempts - 1, done: done) }
                 return
             }
             let source = CGEventSource(stateID: .combinedSessionState)
@@ -95,6 +105,24 @@ extension Talky {
                 event?.flags = .maskCommand
                 event?.postToPid(target.processIdentifier)
             }
+            done()
         }
+    }
+}
+
+extension NSPasteboard {
+    func snapshot() -> [NSPasteboardItem] {
+        (pasteboardItems ?? []).map { item in
+            let copy = NSPasteboardItem()
+            for type in item.types {
+                if let data = item.data(forType: type) { copy.setData(data, forType: type) }
+            }
+            return copy
+        }
+    }
+
+    func restore(_ items: [NSPasteboardItem]) {
+        clearContents()
+        writeObjects(items)
     }
 }

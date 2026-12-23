@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.8.0](docs/releases/1.8.0.md)
+
+Added a personal dictionary that learns from corrections, clipboard restore, launch at login, sounds for hands-free dictation, media pause, inserting the last dictation again, update notices and usage statistics.
+
 ## [1.7.1](docs/releases/1.7.1.md)
 
 Press Escape while recording to discard the dictation.
