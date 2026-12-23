@@ -368,45 +368,62 @@ struct Words: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Surface {
-                Setting("Aus Korrekturen lernen", "sparkles", .purple) { Toggle("Aus Korrekturen lernen", isOn: $app.learn) }
+                Setting("Wörter aus Korrekturen vorschlagen", "sparkles", .purple) { Toggle("Wörter vorschlagen", isOn: $app.learn) }
             }
             Text(app.canPaste
-                ? "Korrigierst du ein Wort direkt nach dem Diktat, merkt sich Talky die Schreibweise. Dafür liest Talky kurz das Textfeld, in das es eingefügt hat. Nichts verlässt deinen Mac."
-                : "Lernen braucht das automatische Einfügen. Wörter kannst du trotzdem selbst eintragen.")
+                ? "Korrigierst du ein Wort direkt nach dem Diktat, schlägt Talky die Schreibweise hier vor. Dafür liest Talky kurz das Textfeld, in das es eingefügt hat. Nichts verlässt deinen Mac."
+                : "Vorschläge brauchen das automatische Einfügen. Wörter kannst du trotzdem selbst eintragen.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 TextField("Wort oder Name", text: $word)
                 TextField("Statt (optional)", text: $heard)
                 Button("Hinzufügen", action: add).disabled(word.trimmingCharacters(in: .whitespaces).isEmpty)
             }.textFieldStyle(.roundedBorder).controlSize(.regular).onSubmit(add)
-            if app.terms.isEmpty {
+            if app.terms.isEmpty && app.suggestions.isEmpty {
                 ContentUnavailableView("Noch keine Wörter", systemImage: "character.book.closed", description: Text("Namen und Fachbegriffe, die Talky richtig schreiben soll."))
             } else {
                 ScrollView {
-                    Surface {
-                        ForEach(app.terms) { term in
-                            if term.id != app.terms.first?.id { Divider() }
-                            row(term)
+                    VStack(alignment: .leading, spacing: 12) {
+                        if !app.suggestions.isEmpty {
+                            Text("Vorschläge").font(.headline)
+                            list(app.suggestions, row: suggestion)
+                            if !app.terms.isEmpty { Text("Meine Wörter").font(.headline).padding(.top, 4) }
                         }
+                        if !app.terms.isEmpty { list(app.terms, row: row) }
                     }.padding(.bottom, 20)
                 }
             }
         }.padding(.horizontal, 24)
     }
 
-    func row(_ term: Term) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(term.word).fontWeight(.medium)
-                if !term.heard.isEmpty {
-                    Text("statt " + term.heard.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
-                }
+    func list(_ terms: [Term], row: @escaping (Term) -> some View) -> some View {
+        Surface {
+            ForEach(terms) { term in
+                if term.id != terms.first?.id { Divider() }
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(term.word).fontWeight(.medium)
+                        if !term.heard.isEmpty {
+                            Text("statt " + term.heard.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    row(term)
+                }.frame(minHeight: 44)
             }
-            Spacer()
-            if term.learned { Label("Gelernt", systemImage: "sparkles").font(.caption).foregroundStyle(.purple) }
-            Button { app.terms.removeAll { $0.id == term.id } } label: { Image(systemName: "trash") }
-                .buttonStyle(.borderless).help("Löschen")
-        }.frame(minHeight: 44)
+        }
+    }
+
+    @ViewBuilder func row(_ term: Term) -> some View {
+        if term.learned { Label("Gelernt", systemImage: "sparkles").font(.caption).foregroundStyle(.purple) }
+        Button { app.terms.removeAll { $0.id == term.id } } label: { Image(systemName: "trash") }
+            .buttonStyle(.borderless).help("Löschen")
+    }
+
+    @ViewBuilder func suggestion(_ term: Term) -> some View {
+        Button("Übernehmen") { app.resolve(term, accept: true) }.buttonStyle(.borderedProminent).tint(.indigo)
+        Button { app.resolve(term, accept: false) } label: { Image(systemName: "xmark") }
+            .buttonStyle(.borderless).help("Verwerfen")
     }
 
     func add() {

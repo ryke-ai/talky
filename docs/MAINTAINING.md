@@ -4,7 +4,7 @@
 
 - `Sources/Talky/Talky.swift` owns recording, preferences, menu bar and the serial transcription queue. `main.swift` holds the entry point and the built-in checks.
 - `Keys.swift` handles Fn, including the double tap that locks a recording, and guarded paste. `Views.swift` owns preferences and the recording overlay.
-- `Lexicon.swift` holds the dictionary, its corrections and learning from edits in the pasted field. `Media.swift` pauses playback with the media key.
+- `Lexicon.swift` holds the dictionary, its corrections and the suggestions it derives from edits in the pasted field. `Media.swift` pauses playback with the media key.
 - `Speech.swift` wraps the native session. `Catalog.swift` manages model discovery, verification and downloads.
 - `Resources/Info.plist` holds the version, build number, bundle ID and minimum OS. Preserve the bundle ID across releases.
 - `build.sh` pins the runtime. Update the tarball digest, contract header hash, upstream header and notices together. Check the upstream package integrity independently before updating.
@@ -13,7 +13,7 @@
 
 Run `make test` for bundle verification, catalog checks, key state checks, dictionary checks and backend initialization. The tests never write preferences, because the built app shares them with the installed one. To see which permissions macOS grants the installed app, run `open -n -W --stdout /tmp/talky.txt /Applications/Talky.app --args --check-access`. With Cohere Transcribe 2 installed, run `./Tests/smoke.sh /path/de.wav /path/en.wav` using two short mono 16 kHz WAV files containing non-sensitive speech. Inspect the printed transcripts. The test verifies session unloading and shutdown. Test audio and logs stay out of version control.
 
-Before shipping, check a clean first launch, model download and selection, microphone denial, Fn release, double tap to lock and Fn to finish, a single tap being discarded, Escape discarding a recording, clipboard restore, a dictionary rule, learning a corrected name, media pause and resume, launch at login, the update notice, paste with and without permission, switching apps during transcription, history deletion and idle unload. Confirm the meter vanishes on release. Do not record user transcripts in a bug report.
+Before shipping, check a clean first launch, model download and selection, microphone denial, Fn release, double tap to lock and Fn to finish, a single tap being discarded, Escape discarding a recording, clipboard restore, a dictionary rule, a suggestion after correcting a name and accepting it, media pause and resume, launch at login, the update notice, paste with and without permission, switching apps during transcription, history deletion and idle unload. Confirm the meter vanishes on release. Do not record user transcripts in a bug report.
 
 Use `make install` for a local installation. It quits Talky and writes to /Applications. For repeated development installs, set SIGN_IDENTITY to a stable local signing identity before building to reduce permission resets. Public packages use ad hoc signing by default. Never include a personal development certificate in public builds.
 

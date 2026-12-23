@@ -6,6 +6,7 @@ struct Term: Codable, Identifiable {
     var word: String
     var heard: [String] = []
     var learned = false
+    var key: String { heard.joined(separator: "|") + "→" + word }
 }
 
 /// A pasted dictation that is watched for corrections.
@@ -117,14 +118,15 @@ enum Lexicon {
         return (pairs, kept)
     }
 
-    /// Only spelling fixes of names and terms are worth remembering. Replacing
-    /// one ordinary word with another is a rewording and must not become a rule.
+    /// Only spelling fixes of names and terms are worth suggesting. Replacing
+    /// one ordinary word with another is a rewording, like "ihm" to "ihn".
     static func learnable(_ heard: String, _ word: String) -> Bool {
         let (a, b) = (heard.lowercased(), word.lowercased())
         guard heard != word, word.count >= 3 else { return false }
         let (odd, name) = (!words(heard).contains(where: known), !words(word).contains(where: known))
-        // A near miss of a name, or nonsense that became a name.
-        return distance(a, b) * 2 <= max(a.count, b.count) ? odd || name : odd && name
+        // Nonsense that became a name, or a near miss that is a name or at least capitalised.
+        guard distance(a, b) * 2 <= max(a.count, b.count) else { return odd && name }
+        return odd || name || word != b
     }
 
     // MARK: Reading the text field
@@ -167,7 +169,7 @@ extension [Term] {
 extension Talky {
 
     /// Watches the field a dictation was pasted into. If the user fixes a word
-    /// there, Talky remembers the spelling. The text is only held in memory.
+    /// there, Talky suggests the spelling. The text is only held in memory.
     func observe(_ text: String, in target: NSRunningApplication) {
         finishLearning()
         guard learn, AXIsProcessTrusted() else { return }
@@ -194,7 +196,20 @@ extension Talky {
         guard let watch else { return }
         (self.watch, watcher) = (nil, nil)
         for change in watch.changes where Lexicon.learnable(change.heard, change.word) {
-            terms = terms.adding(change.word, heard: change.heard, learned: true)
+            suggest(Term(word: change.word, heard: [change.heard], learned: true))
         }
+    }
+
+    private func suggest(_ term: Term) {
+        let listed = (terms + suggestions).contains { $0.word == term.word && $0.heard.contains(term.heard[0]) }
+        guard !listed, !dismissed.contains(term.key) else { return }
+        suggestions.insert(term, at: 0)
+        flash("Vorschlag: \(term.word)")
+    }
+
+    /// Accepts a suggestion into the dictionary, or drops it for good.
+    func resolve(_ term: Term, accept: Bool) {
+        suggestions.removeAll { $0.id == term.id }
+        if accept { terms = terms.adding(term.word, heard: term.heard[0], learned: true) } else { dismissed.append(term.key) }
     }
 }

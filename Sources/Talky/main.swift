@@ -46,6 +46,7 @@ func checkLexicon() {
 
     let added = [Term]().adding(" Talky ", heard: "Talkie", learned: true).adding("Talky", heard: "talkie").adding("Talkie", heard: "Talky")
     precondition(added.count == 2 && added[1].heard == ["Talkie"] && added[0].heard.isEmpty)
+    precondition(Term(word: "Talky", heard: ["Talkie"]).key == "Talkie→Talky")
 }
 
 let arguments = CommandLine.arguments

@@ -59,6 +59,9 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     }
     @Published var history: [Entry] = stored("history", []) { didSet { store(history, "history") } }
     @Published var terms: [Term] = stored("terms", []) { didSet { store(terms, "terms") } }
+    /// Corrections Talky noticed and the user has not judged yet.
+    @Published var suggestions: [Term] = stored("suggestions", []) { didSet { store(suggestions, "suggestions"); update() } }
+    var dismissed: [String] = stored("dismissed", []) { didSet { store(dismissed, "dismissed") } }
     @Published var stats: Stats = stored("stats", Stats()) { didSet { store(stats, "stats") } }
 
     // State
@@ -104,6 +107,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     lazy var toggleItem = item("Aufnahme starten", #selector(toggle), "mic")
     lazy var permissionItem = item("Automatisches Einfügen aktivieren …", #selector(openPreferences), "text.cursor")
     lazy var releaseItem = item("", #selector(openRelease), "arrow.down.circle")
+    lazy var suggestionItem = item("", #selector(openWords), "sparkles")
 
     // MARK: Menu bar
 
@@ -114,7 +118,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         status.button?.image = Self.mark
         let menu = NSMenu()
         let entries: [NSMenuItem] = [
-            .sectionHeader(title: "Talky"), toggleItem, permissionItem, releaseItem, .separator(),
+            .sectionHeader(title: "Talky"), toggleItem, permissionItem, suggestionItem, releaseItem, .separator(),
             item("Letztes Diktat einfügen", #selector(pasteLast), "text.insert"),
             item("Letztes Diktat kopieren", #selector(copyLast), "doc.on.doc"),
             item("Verlauf", #selector(openHistory), "clock.arrow.circlepath"),
@@ -175,6 +179,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         toggleItem.image = NSImage(systemSymbolName: recording ? "stop.circle" : "mic", accessibilityDescription: nil)
         releaseItem.title = "Talky \(release?.version ?? "") ist verfügbar …"
         releaseItem.isHidden = release == nil
+        suggestionItem.title = suggestions.count == 1 ? "Wortvorschlag prüfen …" : "\(suggestions.count) Wortvorschläge prüfen …"
+        suggestionItem.isHidden = suggestions.isEmpty
         status?.button?.toolTip = recording ? "Talky nimmt auf" : "Talky"
         if status?.isVisible == false { status?.isVisible = true }
     }
@@ -195,6 +201,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         refresh()
     }
 
+    @objc func openWords() { tab = .words; settings() }
     @objc func openHistory() { tab = .history; settings() }
     @objc func openPreferences() { tab = .dictate; settings() }
     @objc func quit() { NSApp.terminate(nil) }
