@@ -58,10 +58,43 @@ fn main() {
     for entry in fs::read_dir(lib.join("licenses")).unwrap().flatten() {
         fs::copy(entry.path(), bin.join("licenses").join(entry.file_name())).unwrap();
     }
+    crates(&root, &bin.join("licenses/crates"));
+    println!("cargo:rerun-if-changed=Cargo.lock");
     println!("cargo:rustc-link-search=native={}", bin.display());
     println!("cargo:rustc-env=TALKY_RUNTIME={package}");
     if os == "linux" {
         println!("cargo:rustc-link-arg=-Wl,-rpath,$ORIGIN");
         println!("cargo:rustc-link-arg=-Wl,-rpath-link,{}", bin.display());
     }
+}
+
+// Every crate built into the app for this target: one line each in crates.txt, with its license files beside it.
+fn crates(root: &str, folder: &Path) {
+    let target = env::var("TARGET").unwrap();
+    let output = Command::new(env::var("CARGO").unwrap()).current_dir(root)
+        .args(["metadata", "--format-version", "1", "--locked", "--offline", "--filter-platform", &target])
+        .output().expect("cargo metadata");
+    assert!(output.status.success(), "cargo metadata failed: {}", String::from_utf8_lossy(&output.stderr));
+    let metadata: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let used: Vec<&str> = metadata["resolve"]["nodes"].as_array().unwrap().iter().filter_map(|node| node["id"].as_str()).collect();
+    let _ = fs::remove_dir_all(folder);
+    fs::create_dir_all(folder).unwrap();
+    let mut list = String::new();
+    for package in metadata["packages"].as_array().unwrap() {
+        let name = package["name"].as_str().unwrap();
+        if name == "talky" || !used.contains(&package["id"].as_str().unwrap()) {
+            continue;
+        }
+        let label = format!("{name}-{}", package["version"].as_str().unwrap());
+        list += &format!("{label}: {}\n", package["license"].as_str().unwrap_or("see its files"));
+        let source = Path::new(package["manifest_path"].as_str().unwrap()).parent().unwrap();
+        for entry in fs::read_dir(source).unwrap().flatten() {
+            let file = entry.file_name().to_string_lossy().to_uppercase();
+            if entry.path().is_file() && ["LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE"].iter().any(|start| file.starts_with(start)) {
+                fs::create_dir_all(folder.join(&label)).unwrap();
+                fs::copy(entry.path(), folder.join(&label).join(entry.file_name())).unwrap();
+            }
+        }
+    }
+    fs::write(folder.join("crates.txt"), list).unwrap();
 }

@@ -13,6 +13,7 @@ stage="target/package/$name"
 rm -rf target/package target/unpacked
 mkdir -p "$dist" "$stage" target/unpacked
 cp -R "$out/licenses" "$stage/"
+test -s "$stage/licenses/crates/crates.txt"
 if [[ "$(uname -s)" == Linux ]]; then
     cp "$out/talky" "$out"/*.so talky.desktop "$stage/"
     # The app finds its libraries next to itself, wherever it is unpacked.

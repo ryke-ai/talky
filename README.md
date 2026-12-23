@@ -58,7 +58,7 @@ The settings file is read again whenever it changes. Dictionary entries and snip
 
 ```json
 "terms": [{ "word": "Talky", "heard": ["Talkie", "Torky"] }],
-"snippets": [{ "trigger": "meine Signatur", "text": "Viele Grüße\nFelix" }]
+"snippets": [{ "trigger": "meine Signatur", "text": "Viele Grüße\nAlex" }]
 ```
 
 Known limits:
@@ -72,6 +72,7 @@ Known limits:
 - The runtime uses a Vulkan GPU when the system has a working driver and the CPU otherwise. Windows needs the Microsoft Visual C++ 2015–2022 runtime, which most systems have. The Linux build is made on Ubuntu 24.04 and needs a glibc at least that new, plus ALSA.
 - Not in this edition: the settings window, level meter and sounds, microphone choice and sensitivity (the system default is used), per-app styles, suggestions from corrections, near-miss dictionary matches, editing by voice, media pause, start at login and update notices. Whisper models do not receive the dictionary as a word list.
 - The packages are unsigned. Windows SmartScreen may ask before the first start.
+- The `licenses` folder in each package holds the notices of the speech runtime and of every Rust crate built into the app.
 
 ## Privacy and storage
 
