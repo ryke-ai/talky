@@ -40,5 +40,13 @@
     "size": 1668741440,
     "digest": "2fa1a5f179f8a511a53e2108db270aa4af3ce08cd976af4180e2854666bb4ba3",
     "url": "https://huggingface.co/handy-computer/whisper-large-v3-gguf/resolve/e3e29bee6389c7da4a141406f07bb80ddac5337c/whisper-large-v3-Q8_0.gguf"
+  },
+  {
+    "name": "Voxtral Mini 3B",
+    "file": "Voxtral-Mini-3B-2507-Q4_K_M.gguf",
+    "size": 2984721056,
+    "digest": "3a6717aa8f8989108d260cbd237584289eec43cc987e10133c33643515936205",
+    "url": "https://huggingface.co/handy-computer/Voxtral-Mini-3B-2507-gguf/resolve/3d4e8e74a2ada47b400b2957575b2a9c058efe80/Voxtral-Mini-3B-2507-Q4_K_M.gguf",
+    "edits": true
   }
 ]

@@ -5,11 +5,15 @@ struct Model: Decodable, Identifiable {
     let name, file, digest: String
     let size: Int64
     let url: URL
+    /// The model follows spoken instructions, so it can edit selected text.
+    var edits: Bool?
     var id: String { file }
 
     static let primary = "cohere-transcribe-2.0-Q8_0.gguf"
     static let catalog = (try? JSONDecoder().decode([Model].self, from: Data(contentsOf: Bundle.main.url(forResource: "Models", withExtension: "json")!))) ?? []
     static var installed: [String] { catalog.filter { $0.location != nil }.map(\.file) }
+    /// The installed model that edits text by voice, if any.
+    static var editor: Model? { catalog.first { $0.edits == true && $0.location != nil } }
     /// Only Cohere Transcribe 2 can drop filler words.
     static func canClean(_ file: String) -> Bool { file.hasPrefix("cohere-transcribe-2") }
 

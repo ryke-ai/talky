@@ -50,8 +50,16 @@ final class Speech {
         model = name
     }
 
-    /// `vocabulary` biases models that support custom terms. Others ignore it.
-    func decode(_ samples: [Float], model: String, language: String, clean: Bool, vocabulary: [String] = []) throws -> String {
+    /// What the model is told when the speech is an instruction for a text.
+    static func edit(_ text: String) -> String {
+        "Apply the spoken instruction to the text below. Reply with the edited text only, without comments or quotation marks. "
+            + "Keep the language of the text unless the instruction asks for a translation.\n\nText:\n" + text
+    }
+
+    /// Transcribes speech. With an `instruction`, the model answers it instead,
+    /// using the speech as input. `vocabulary` biases models that support
+    /// custom terms. Others ignore it.
+    func decode(_ samples: [Float], model: String, language: String = "", clean: Bool = false, vocabulary: [String] = [], instruction: String = "") throws -> String {
         guard samples.count > 4000 else { throw Failure("Zu kurz aufgenommen") }
         guard samples.contains(where: { abs($0) > 0.003 }) else { throw Failure("Kein Mikrofonsignal") }
         try load(model)
@@ -62,9 +70,12 @@ final class Speech {
         defer { terms.forEach { free(UnsafeMutablePointer(mutating: $0)) } }
         try terms.withUnsafeBufferPointer { list in
             if !terms.isEmpty { (params.vocabulary, params.n_vocabulary) = (list.baseAddress, Int32(list.count)) }
-            try language.withCString {
-                params.language = language.isEmpty ? nil : $0
-                try check(transcribe_run(session, samples, Int32(samples.count), &params))
+            try language.withCString { language in
+                try instruction.withCString { prompt in
+                    params.language = language.pointee == 0 ? nil : language
+                    if !instruction.isEmpty { (params.task, params.prompt) = (TRANSCRIBE_TASK_INSTRUCT, prompt) }
+                    try check(transcribe_run(session, samples, Int32(samples.count), &params))
+                }
             }
         }
         let text = String(cString: transcribe_full_text(session)).trimmingCharacters(in: .whitespacesAndNewlines)

@@ -65,9 +65,9 @@ extension Talky {
     }
 
     /// Asks before an edit replaces the selection. Return accepts, Escape cancels.
-    func review(_ text: String, of original: String, as instruction: String, in target: NSRunningApplication?) {
+    func review(_ text: String, of original: String, in target: NSRunningApplication?) {
         review?.close()
-        let view = Review(text: text, original: original, instruction: instruction) { [weak self] accepted in
+        let view = Review(text: text, original: original) { [weak self] accepted in
             self?.review?.close()
             self?.review = nil
             guard accepted, let self, let target else { return }
@@ -268,8 +268,8 @@ struct Dictation: View {
                     }
                     Divider()
                     Setting("Markierten Text per Sprache ändern", "wand.and.stars", .purple) {
-                        if let problem = Rewrite.problem {
-                            Text(problem).font(.caption).foregroundStyle(.secondary)
+                        if Model.editor == nil {
+                            Button("Modell laden") { app.tab = .models }
                         } else {
                             HStack(spacing: 4) { Keycap("⌃"); Keycap("fn") }
                         }
@@ -481,12 +481,12 @@ struct Styles: View {
 
 /// Shows an edit before anything is replaced.
 struct Review: View {
-    let text, original, instruction: String
+    let text, original: String
     let done: (Bool) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(instruction, systemImage: "wand.and.stars").font(.headline).lineLimit(2)
+            Label("Vorschlag", systemImage: "wand.and.stars").font(.headline)
             ScrollView {
                 Text(text).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).padding(12)
             }
@@ -546,7 +546,8 @@ struct Library: View {
             Image(systemName: item.file.hasPrefix("cohere") ? "waveform.circle.fill" : "waveform").font(.title2).foregroundStyle(.indigo)
             VStack(alignment: .leading) {
                 Text(item.name).fontWeight(.medium)
-                Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)).foregroundStyle(.secondary).font(.caption)
+                Text(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file) + (item.edits == true ? " · ändert auch markierten Text" : ""))
+                    .foregroundStyle(.secondary).font(.caption)
             }
             Spacer()
             if item.file == app.model, app.choices.contains(item.file) {

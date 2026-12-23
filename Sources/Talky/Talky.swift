@@ -264,7 +264,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         guard !busy, recorder == nil else { return }
         guard mic else { settings(); return }
         guard Model.installed.contains(model) else { tab = .models; settings(); return }
-        if editing, let problem = Rewrite.problem { flash(problem); return }
+        // Editing needs a model that follows instructions. Offer the download if it is missing.
+        if editing, Model.editor == nil { tab = .models; settings(); return }
         idle?.cancel()
         finishLearning()
         do {
@@ -285,7 +286,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
                 if audio.duration >= 300 { self.stop() }
             }
             // Warm the model while the user is still speaking.
-            let name = model
+            let name = editing ? Model.editor?.file ?? model : model
             queue.async {
                 try? self.speech.load(name)
                 let ready = self.speech.isLoaded
@@ -303,20 +304,28 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         if locked { cue("Pop") }
         reset()
         guard duration > 0.25 else { audio.stop(); scheduleUnload(); return }
-        busy = true
         // Hands-free recordings may outlive an app switch, so paste where the user is now.
         let target = NSWorkspace.shared.frontmostApplication
+        if editing, selection.isEmpty { audio.stop(); flash("Kein Text markiert"); scheduleUnload(); return }
+        busy = true
+        if editing { show("Schreibe um …") }
         let (name, language, clean, vocabulary) = (model, language, clean && Model.canClean(model), terms.map(\.word))
         audio.stop { samples in
             self.queue.async {
-                let result = Result { try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary) }
+                let result = Result {
+                    // An edit is one step: the model hears the instruction and returns the new text.
+                    guard editing else { return try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary) }
+                    guard let editor = Model.editor else { throw Failure("Modell zum Bearbeiten fehlt") }
+                    return try self.speech.decode(samples, model: editor.file, instruction: Speech.edit(selection))
+                }
                 RunLoop.main.perform {
                     self.busy = false
                     self.ended = Date()
                     self.scheduleUnload()
                     switch result {
-                    case .success(let heard) where editing:
-                        self.rewrite(selection, as: Lexicon.correct(heard, with: self.terms), in: target)
+                    case .success(let text) where editing:
+                        self.hide()
+                        self.review(text, of: selection, in: target)
                     case .success(let heard):
                         let text = self.polish(heard, for: target)
                         guard !text.isEmpty else { return }
@@ -324,6 +333,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
                         self.keep(text)
                         self.deliver(text, to: target)
                     case .failure(let error):
+                        self.hide()
                         self.status?.button?.toolTip = error.localizedDescription
                     }
                 }
@@ -388,24 +398,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             if board.changeCount != change, self.editing { self.selection = board.string(forType: .string) ?? "" }
             board.restore(saved)
-        }
-    }
-
-    /// Lets the on-device model apply a spoken instruction, then asks before replacing anything.
-    private func rewrite(_ selection: String, as instruction: String, in target: NSRunningApplication?) {
-        guard !selection.isEmpty else { flash("Kein Text markiert"); return }
-        busy = true
-        show("Schreibe um …")
-        Task { @MainActor in
-            do {
-                let text = try await Rewrite.run(instruction, on: selection)
-                self.busy = false
-                self.hide()
-                self.review(text, of: selection, as: instruction, in: target)
-            } catch {
-                self.busy = false
-                self.flash(error.localizedDescription)
-            }
         }
     }
 

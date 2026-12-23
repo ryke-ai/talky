@@ -37,7 +37,7 @@ With **Wörter aus Korrekturen vorschlagen** on, Talky watches the field it past
 
 Select text, hold **Control and Fn**, and say what to change, for example "kürze das" or "make this more formal". Talky shows the result and replaces the selection only after you press Return. Escape cancels. The menu bar has the same command.
 
-This uses the language model built into macOS 26 and later with Apple Intelligence turned on. Talky ships and downloads no model for it, so it adds nothing to the app's size, and the text stays on the Mac. If the model is unavailable, the setting says why and regular dictation is unaffected. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. The feature has not been measured for latency or quality yet.
+This needs the Voxtral Mini 3B model, a 3 GB download under **Modelle**. It runs in the same local speech runtime as dictation: the model hears your instruction, reads the selected text and returns the new version in about a second on a recent Mac. Nothing leaves the Mac. Without the model, the shortcut opens the model list and regular dictation is unaffected. Talky swaps models in memory when you switch between dictating and editing, unless Voxtral is also your dictation model. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. Check the result before you accept it: a small model can drop or invent details.
 
 ## Privacy and storage
 
