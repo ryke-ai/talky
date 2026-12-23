@@ -295,7 +295,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
             // Warm the model while the user is still speaking.
             let name = editing ? Model.editor?.file ?? model : model
             queue.async {
-                try? self.speech.load(name)
+                _ = try? self.speech.load(name)
                 let ready = self.speech.isLoaded
                 DispatchQueue.main.async { self.loaded = ready }
             }
@@ -323,7 +323,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
                     // An edit is one step: the model hears the instruction and returns the new text.
                     guard editing else { return try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary) }
                     guard let editor = Model.editor else { throw Failure("Modell zum Bearbeiten fehlt") }
-                    return try self.speech.decode(samples, model: editor.file, instruction: Speech.edit(selection))
+                    return Speech.tidy(try self.speech.decode(samples, model: editor.file, instruction: Speech.edit(selection)))
                 }
                 RunLoop.main.perform {
                     self.busy = false

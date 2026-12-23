@@ -122,7 +122,7 @@ if arguments.contains("--smoke-test") {
     // Applies the instruction spoken in a sound file to a text, with the installed editing model.
     guard let editor = Model.editor else { throw Failure("Install an editing model first") }
     let start = Date()
-    print(try Speech().decode(Speech.samples(of: URL(fileURLWithPath: arguments[2])), model: editor.file, instruction: Speech.edit(arguments[3])))
+    print(Speech.tidy(try Speech().decode(Speech.samples(of: URL(fileURLWithPath: arguments[2])), model: editor.file, instruction: Speech.edit(arguments[3]))))
     print(String(format: "%.1f s with %@", -start.timeIntervalSinceNow, editor.name))
 } else if arguments.contains("--check-access") {
     // Run through `open` so macOS attributes the check to Talky itself.

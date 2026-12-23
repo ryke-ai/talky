@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.10.1](docs/releases/1.10.1.md)
+
+Editing by voice rewrites the selected text instead of answering it, keeps its language, and no longer swaps models in memory.
+
 ## [1.10.0](docs/releases/1.10.0.md)
 
 Added a Windows and Linux edition, redesigned the Mac settings window, menu and icon, and moved editing by voice to the local Voxtral model.
