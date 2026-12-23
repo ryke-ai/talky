@@ -146,6 +146,13 @@ enum Lexicon {
         return attribute(field, kAXSubroleAttribute) as? String == kAXSecureTextFieldSubrole ? nil : field
     }
 
+    /// The text the user has selected in the focused field.
+    static func selection() -> String? {
+        guard let field = focusedField(), let text = attribute(field, kAXSelectedTextAttribute) as? String,
+              !text.isEmpty, text.utf16.count <= 8_000 else { return nil }
+        return text
+    }
+
     static func value(of field: AXUIElement) -> String? {
         guard let text = attribute(field, kAXValueAttribute) as? String, text.utf16.count <= 20_000 else { return nil }
         return text

@@ -4,7 +4,7 @@
 
 Local dictation for Apple silicon Macs. Hold **Fn** in a text field, speak, then release. Or tap Fn twice to record hands-free and press it once to finish. Escape discards a recording. Talky closes the small level meter immediately and transcribes on the Mac. It pastes the result with ⌘V into the app in front and then puts back what was on the clipboard.
 
-A personal dictionary fixes names and technical terms, and Talky suggests new ones from your corrections. It can also start at login, pause media while you dictate, insert the last dictation again and tell you about new versions.
+A personal dictionary fixes names and technical terms, and Talky suggests new ones from your corrections. Spoken snippets expand into saved text, each app can have its own writing style, and numbered lists and spoken corrections can be formatted for you. Talky can also start at login, pause media while you dictate, insert the last dictation again and tell you about new versions.
 
 Requires macOS 14 or newer. The interface is in German. Speech recognition supports automatic language detection and manual language selection.
 
@@ -18,7 +18,7 @@ The public build is ad hoc signed. The installer is unsigned and the packages ar
 
 1. Open **Talky → Modelle**. Download a model and check the **Aktiv** label. Cohere Transcribe 2 Nano needs about 528 MB. The full model uses about 2.35 GB. Existing compatible T3 models are discovered automatically.
 2. Under **Diktieren**, grant microphone access. Set the Globe key action to **Do Nothing** in macOS Keyboard settings if Fn opens another feature.
-3. For automatic insertion, click **Aktivieren**. macOS controls permission to send keystrokes to other apps. This permission can allow more than paste. Talky uses it to send ⌘V, to press play/pause if **Medien beim Diktieren pausieren** is on, and to read the text field it pasted into if **Wörter aus Korrekturen vorschlagen** is on. Restart Talky if macOS still reports access as unavailable after approval.
+3. For automatic insertion, click **Aktivieren**. macOS controls permission to send keystrokes to other apps. This permission can allow more than paste. Talky uses it to send ⌘V, to press play/pause if **Medien beim Diktieren pausieren** is on, to read the selection for editing by voice, and to read the text field it pasted into if **Wörter aus Korrekturen vorschlagen** is on. Restart Talky if macOS still reports access as unavailable after approval.
 4. Focus an editable field, hold Fn and speak. For longer dictation, tap Fn twice and press it again when done. If the destination changed or paste is unavailable, the text is on the clipboard. Talky cannot confirm that another app accepted the paste. Use **Verlauf** to recover a saved transcript.
 
 ## Dictionary and learning
@@ -27,13 +27,25 @@ Add names and terms under **Wörterbuch**, optionally with the spelling Talky sh
 
 With **Wörter aus Korrekturen vorschlagen** on, Talky watches the field it pasted into for up to 90 seconds while that app stays in front. If you fix the spelling of a name or term there, Talky suggests it: the overlay names the word, and the menu bar and **Wörterbuch** list it until you accept or dismiss it. Nothing changes your dictations before you accept. Replacing one ordinary lowercase word with another is treated as rewording and is not suggested. Password fields are skipped and the text is held in memory only.
 
+## Snippets, styles and formatting
+
+- **Textbausteine** maps a spoken trigger to saved text, which may span several lines. Say the trigger alone or inside a sentence. Triggers match whole words, ignoring case and punctuation, and the longest trigger wins. They are matched after the dictionary has corrected the dictation, and the inserted text is never scanned again, so one snippet cannot set off another. Snippets are plain text and are never run.
+- **Stil** sets a default style and a different one per app: as spoken, formal, casual or all lowercase. The style follows the app the text is pasted into, identified by its bundle ID. Talky does not look at window contents for this.
+- **Listen und Korrekturen erkennen** is off by default. When on, "erstens …, zweitens …" or "number one …, number two …" becomes a numbered list, "Dienstag, nein, Mittwoch" becomes "Mittwoch", and "streich das" or "scratch that" removes the last sentence. The rules are fixed, local and deliberately cautious, so some corrections stay as spoken. Leave it off for literal dictation.
+
+## Editing by voice
+
+Select text, hold **Control and Fn**, and say what to change, for example "kürze das" or "make this more formal". Talky shows the result and replaces the selection only after you press Return. Escape cancels. The menu bar has the same command.
+
+This uses the language model built into macOS 26 and later with Apple Intelligence turned on. Talky ships and downloads no model for it, so it adds nothing to the app's size, and the text stays on the Mac. If the model is unavailable, the setting says why and regular dictation is unaffected. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. The feature has not been measured for latency or quality yet.
+
 ## Privacy and storage
 
 - Speech runs locally. Model downloads contact Hugging Face and are checked against the pinned file size and SHA-256 digest in [Models.json](Resources/Models.json). Models have their own licensing terms. Check each repository before use.
-- Audio is temporarily written to a WAV file and removed after processing or cancellation. A crash may leave a temporary file.
+- Audio is kept in memory while you speak and is never written to disk. You can choose the microphone under **Diktieren**. Talky falls back to the system default while the chosen one is unplugged.
 - A dictation is on the system clipboard until it has been pasted. Talky then restores the previous content unless **Zwischenablage wiederherstellen** is off or pasting was not possible. Talky marks the text as transient, but clipboard managers and Universal Clipboard may still retain or sync it. Avoid dictating secrets.
 - Once a day Talky asks the GitHub API for the newest release. It sends no data about you and never installs anything itself. Turn this off under **Allgemein**.
-- The dictionary and usage counts (words, dictations, speaking time) are stored in local user preferences.
+- The dictionary, snippets, styles and usage counts (words, dictations, speaking time) are stored in local user preferences.
 - The last 30 transcripts are stored by default in local user preferences. Disable history and clear existing entries separately in **Verlauf**.
 - Downloads live in `~/Library/Application Support/Talky/Models`. Talky also checks `~/.t3/userdata/speech/models` for compatible verified files. No T3 installation is required. Unloading frees the model session without deleting its file.
 

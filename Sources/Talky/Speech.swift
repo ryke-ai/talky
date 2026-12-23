@@ -25,6 +25,16 @@ final class Speech {
         }
     }
 
+    /// Reads a 16 kHz mono sound file, for the self-test.
+    static func samples(of url: URL) throws -> [Float] {
+        let file = try AVAudioFile(forReading: url)
+        guard file.length > 0, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
+            throw Failure("Keine Aufnahme")
+        }
+        try file.read(into: buffer)
+        return Array(UnsafeBufferPointer(start: buffer.floatChannelData?[0], count: Int(buffer.frameLength)))
+    }
+
     func load(_ name: String) throws {
         if isLoaded, model == name { return }
         unload()
@@ -41,14 +51,8 @@ final class Speech {
     }
 
     /// `vocabulary` biases models that support custom terms. Others ignore it.
-    func decode(_ url: URL, model: String, language: String, clean: Bool, vocabulary: [String] = []) throws -> String {
-        let file = try AVAudioFile(forReading: url)
-        guard file.length > 0, let buffer = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length)) else {
-            throw Failure("Keine Aufnahme")
-        }
-        try file.read(into: buffer)
-        guard let data = buffer.floatChannelData?[0], buffer.frameLength > 4000 else { throw Failure("Zu kurz aufgenommen") }
-        let samples = UnsafeBufferPointer(start: data, count: Int(buffer.frameLength))
+    func decode(_ samples: [Float], model: String, language: String, clean: Bool, vocabulary: [String] = []) throws -> String {
+        guard samples.count > 4000 else { throw Failure("Zu kurz aufgenommen") }
         guard samples.contains(where: { abs($0) > 0.003 }) else { throw Failure("Kein Mikrofonsignal") }
         try load(model)
         var params = transcribe_run_params()
@@ -60,7 +64,7 @@ final class Speech {
             if !terms.isEmpty { (params.vocabulary, params.n_vocabulary) = (list.baseAddress, Int32(list.count)) }
             try language.withCString {
                 params.language = language.isEmpty ? nil : $0
-                try check(transcribe_run(session, data, Int32(buffer.frameLength), &params))
+                try check(transcribe_run(session, samples, Int32(samples.count), &params))
             }
         }
         let text = String(cString: transcribe_full_text(session)).trimmingCharacters(in: .whitespacesAndNewlines)

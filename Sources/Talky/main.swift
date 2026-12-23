@@ -49,6 +49,40 @@ func checkLexicon() {
     precondition(Term(word: "Talky", heard: ["Talkie"]).key == "Talkie→Talky")
 }
 
+/// Checks formatting, styles and snippets, with cases that must stay untouched.
+func checkFormat() {
+    func polished(_ text: String) -> String { Format.lists(Format.corrections(text)) }
+    for (spoken, written) in [
+        ("Wir treffen uns am Dienstag, nein, Mittwoch.", "Wir treffen uns am Mittwoch."),
+        ("Wir treffen uns am Dienstag, nein, am Mittwoch um fünf.", "Wir treffen uns am Mittwoch um fünf."),
+        ("Let's meet at 5 pm, no, 6 pm.", "Let's meet at 6 pm."),
+        ("Send it to Anna, I mean Maria.", "Send it to Maria."),
+        ("Das war ein Fehler. Streich das. Wir machen weiter.", "Wir machen weiter."),
+        ("First sentence. Scratch that.", ""),
+        ("Ich brauche drei Dinge: erstens Milch, zweitens Brot und drittens Butter.", "Ich brauche drei Dinge:\n1. Milch\n2. Brot\n3. Butter"),
+        ("First, buy milk. Second, call mom. Third, sleep.", "1. Buy milk\n2. Call mom\n3. Sleep"),
+        ("Punkt eins, Angebot schreiben. Punkt zwei, Rechnung senden.", "1. Angebot schreiben\n2. Rechnung senden"),
+    ] { precondition(polished(spoken) == written, spoken) }
+    for literal in [
+        "Nein, das stimmt nicht.", "Ich meine, das passt.", "Er sagte, nein, das geht nicht.", "Kommst du mit? Nein, ich bleibe hier.",
+        "Das ist, ich meine, wirklich gut.", "The first time I waited a second.", "Erstens kommt es anders.",
+        "Zweitens ist das egal, erstens auch.", "Am 3. Mai 2026 um 14:30 Uhr bei Dr. Wodlei.", "let x = first(of: second)",
+    ] { precondition(polished(literal) == literal, literal) }
+
+    precondition(Style.formal.apply("das passt") == "Das passt." && Style.casual.apply("Das passt.") == "Das passt")
+    precondition(Style.lower.apply("Das Passt.") == "das passt" && Style.plain.apply("Warte...") == "Warte..." && Style.casual.apply("Warte...") == "Warte...")
+
+    let snippets = [
+        Snippet(trigger: "meine Signatur", text: "Viele Grüße\nFelix"), Snippet(trigger: "Signatur", text: "meine Signatur."),
+        Snippet(trigger: "Adresse", text: "Hauptstraße 1"), Snippet(trigger: "  ", text: "leer"),
+    ]
+    for (spoken, written) in [
+        ("Meine Signatur.", "Viele Grüße\nFelix"), ("Hier kommt meine Signatur, danke.", "Hier kommt Viele Grüße\nFelix, danke."),
+        ("Signatur.", "meine Signatur."), ("Bitte die Signatur. Danke", "Bitte die meine Signatur. Danke"),
+        ("Signaturen sind toll", "Signaturen sind toll"), ("Die Adresse, bitte.", "Die Hauptstraße 1, bitte."), ("Nichts davon.", "Nichts davon."),
+    ] { precondition(Format.expand(spoken, with: snippets) == written, spoken) }
+}
+
 let arguments = CommandLine.arguments
 if arguments.contains("--smoke-test") {
     precondition(Model.catalog.contains { $0.file == Model.primary })
@@ -60,8 +94,9 @@ if arguments.contains("--smoke-test") {
     }
     checkKeys()
     checkLexicon()
+    checkFormat()
     try Speech().check(transcribe_init_backends_default())
-    print("Catalog, Fn state, dictionary and native backend OK")
+    print("Catalog, Fn state, dictionary, formatting and native backend OK")
 } else if arguments.count == 4, arguments[1] == "--self-test" {
     _ = NSApplication.shared
     checkKeys()
@@ -70,7 +105,7 @@ if arguments.contains("--smoke-test") {
     guard let file = item.location else { throw Failure("Install Cohere Transcribe 2 first") }
     try item.verify(file)
     for file in arguments.suffix(2) {
-        print(try test.speech.decode(URL(fileURLWithPath: file), model: Model.primary, language: "", clean: true, vocabulary: ["Talky", "Cloudlei"]))
+        print(try test.speech.decode(Speech.samples(of: URL(fileURLWithPath: file)), model: Model.primary, language: "", clean: true, vocabulary: ["Talky", "Cloudlei"]))
         test.loaded = true
         test.ended = Date(timeIntervalSinceNow: 0.15 - Double(test.timeout))
         test.scheduleUnload()
@@ -85,7 +120,16 @@ if arguments.contains("--smoke-test") {
     print("Shutdown released model")
 } else if arguments.contains("--check-access") {
     // Run through `open` so macOS attributes the check to Talky itself.
-    print("paste \(CGPreflightPostEventAccess()), read \(AXIsProcessTrusted()), audible \(Media.audible())")
+    print("paste \(CGPreflightPostEventAccess()), read \(AXIsProcessTrusted()), audible \(Media.audible()), rewrite \(Rewrite.problem ?? "ready")")
+    // Two seconds from the chosen microphone, to prove that capture works.
+    let recorder = try Recorder(device: pref("input", ""))
+    RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))
+    var done = false
+    recorder.stop { samples in
+        print("microphones \(Recorder.devices.map(\.localizedName)), captured \(Double(samples.count) / Recorder.rate) s, peak \(samples.map(abs).max() ?? 0)")
+        done = true
+    }
+    while !done { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05)) }
 } else {
     let app = NSApplication.shared
     let delegate = Talky()

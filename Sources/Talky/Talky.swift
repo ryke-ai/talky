@@ -1,6 +1,7 @@
 import SwiftUI
 import AVFoundation
 import ServiceManagement
+import Carbon.HIToolbox
 
 let prefs = UserDefaults.standard
 func pref<T>(_ key: String, _ fallback: T) -> T { prefs.object(forKey: key) as? T ?? fallback }
@@ -28,11 +29,13 @@ struct Stats: Codable {
 }
 
 enum Tab: String, CaseIterable {
-    case dictate = "Diktieren", words = "Wörterbuch", models = "Modelle", history = "Verlauf", general = "Allgemein"
+    case dictate = "Diktieren", words = "Wörterbuch", snippets = "Textbausteine", styles = "Stil", models = "Modelle", history = "Verlauf", general = "Allgemein"
     var symbol: String {
         switch self {
         case .dictate: "waveform"
         case .words: "character.book.closed"
+        case .snippets: "text.badge.plus"
+        case .styles: "textformat"
         case .models: "square.stack.3d.up"
         case .history: "clock.arrow.circlepath"
         case .general: "gearshape"
@@ -53,6 +56,13 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var pause = pref("pause", false) { didSet { prefs.set(pause, forKey: "pause") } }
     @Published var restore = pref("restore", true) { didSet { prefs.set(restore, forKey: "restore") } }
     @Published var learn = pref("learn", true) { didSet { prefs.set(learn, forKey: "learn") } }
+    @Published var format = pref("format", false) { didSet { prefs.set(format, forKey: "format") } }
+    /// The chosen microphone's identifier and name. Empty follows the system default.
+    @Published var input = pref("input", "") { didSet { prefs.set(input, forKey: "input") } }
+    var inputName = pref("inputName", "") { didSet { prefs.set(inputName, forKey: "inputName") } }
+    @Published var style: Style = stored("style", .plain) { didSet { store(style, "style") } }
+    @Published var appStyles: [AppStyle] = stored("appStyles", []) { didSet { store(appStyles, "appStyles") } }
+    @Published var snippets: [Snippet] = stored("snippets", []) { didSet { store(snippets, "snippets") } }
     @Published var updates = pref("updates", true) { didSet { prefs.set(updates, forKey: "updates") } }
     @Published var timeout = pref("timeout", 300) {
         didSet { prefs.set(timeout, forKey: "timeout"); scheduleUnload() }
@@ -68,6 +78,10 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var recording = false { didSet { update() } }
     @Published var busy = false { didSet { update() } }
     @Published var locked = false
+    /// The recording is an instruction for `selection`, not a dictation.
+    @Published var editing = false
+    @Published var testing = false
+    var selection = ""
     @Published var loaded = false
     @Published var mic = false
     @Published var canPaste = false
@@ -98,7 +112,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     var status: NSStatusItem?
     var window: NSWindow?
     var panel: NSPanel?
-    var recorder: AVAudioRecorder?
+    var review: NSWindow?
+    var recorder: Recorder?
     var timer: Timer?
     var dismissal: DispatchWorkItem?
     var idle: DispatchWorkItem?
@@ -119,6 +134,8 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         let menu = NSMenu()
         let entries: [NSMenuItem] = [
             .sectionHeader(title: "Talky"), toggleItem, permissionItem, suggestionItem, releaseItem, .separator(),
+            item("Markierten Text bearbeiten", #selector(edit), "wand.and.stars"),
+            .separator(),
             item("Letztes Diktat einfügen", #selector(pasteLast), "text.insert"),
             item("Letztes Diktat kopieren", #selector(copyLast), "doc.on.doc"),
             item("Verlauf", #selector(openHistory), "clock.arrow.circlepath"),
@@ -217,6 +234,11 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @objc func toggle() {
         if recording { stop() } else { start(); locked = recording }
     }
+    @objc func edit() {
+        guard !recording else { return }
+        start(editing: true)
+        locked = recording
+    }
 
     @discardableResult func copy(_ text: String, transient: Bool = false) -> Bool {
         let board = NSPasteboard.general
@@ -235,33 +257,30 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
 
     // MARK: Recording
 
-    func start() {
+    func start(editing: Bool = false) {
+        if testing { cancel() }
         guard !busy, recorder == nil else { return }
         guard mic else { settings(); return }
         guard Model.installed.contains(model) else { tab = .models; settings(); return }
+        if editing, let problem = Rewrite.problem { flash(problem); return }
         idle?.cancel()
         finishLearning()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("talky-\(UUID()).wav")
         do {
-            let audio = try AVAudioRecorder(url: url, settings: [
-                AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000.0,
-                AVNumberOfChannelsKey: 1, AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
-            ])
-            audio.isMeteringEnabled = true
-            guard audio.record() else { throw Failure("Mikrofon nicht verfügbar") }
+            let audio = try Recorder(device: input)
+            audio.lost = { [weak self] in self?.stop() }
             recorder = audio
+            self.editing = editing
             recording = true
+            if editing { grabSelection() }
             meter.levels = Meter.idle
             show("")
             timer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { _ in
-                audio.updateMeters()
-                let level = max(3, min(23, CGFloat(audio.averagePower(forChannel: 0) + 55) * 0.55))
-                self.meter.levels = Array(self.meter.levels.dropFirst()) + [level]
+                self.meter.push(audio.level)
                 // Wait until this is clearly a dictation and not Fn used with another key.
-                if self.pausedMedia == nil, self.held || self.locked, audio.currentTime > 0.35 {
+                if self.pausedMedia == nil, self.held || self.locked, audio.duration > 0.35 {
                     self.pausedMedia = self.pause && self.canPaste && Media.pause()
                 }
-                if !audio.isRecording || audio.currentTime >= 300 { self.stop() }
+                if audio.duration >= 300 { self.stop() }
             }
             // Warm the model while the user is still speaking.
             let name = model
@@ -271,7 +290,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
                 DispatchQueue.main.async { self.loaded = ready }
             }
         } catch {
-            try? FileManager.default.removeItem(at: url)
             flash(error.localizedDescription)
             scheduleUnload()
         }
@@ -279,32 +297,33 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
 
     func stop() {
         guard let audio = recorder else { return }
-        let duration = audio.currentTime
+        let (duration, editing, selection) = (audio.duration, editing, selection)
         if locked { cue("Pop") }
-        audio.stop()
         reset()
-        guard duration > 0.25 else { audio.deleteRecording(); scheduleUnload(); return }
+        guard duration > 0.25 else { audio.stop(); scheduleUnload(); return }
         busy = true
         // Hands-free recordings may outlive an app switch, so paste where the user is now.
         let target = NSWorkspace.shared.frontmostApplication
-        let (url, name, language, clean) = (audio.url, model, language, clean && Model.canClean(model))
-        let vocabulary = terms.map(\.word)
-        queue.async {
-            defer { try? FileManager.default.removeItem(at: url) }
-            let result = Result { try self.speech.decode(url, model: name, language: language, clean: clean, vocabulary: vocabulary) }
-            RunLoop.main.perform {
-                self.busy = false
-                self.ended = Date()
-                self.scheduleUnload()
-                switch result {
-                case .success(let heard):
-                    let text = Lexicon.correct(heard, with: self.terms)
-                    self.last = text
-                    self.stats.add(text, duration)
-                    self.deliver(text, to: target)
-                    if self.remember { self.history = Array(([Entry(text: text)] + self.history).prefix(30)) }
-                case .failure(let error):
-                    self.status?.button?.toolTip = error.localizedDescription
+        let (name, language, clean, vocabulary) = (model, language, clean && Model.canClean(model), terms.map(\.word))
+        audio.stop { samples in
+            self.queue.async {
+                let result = Result { try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary) }
+                RunLoop.main.perform {
+                    self.busy = false
+                    self.ended = Date()
+                    self.scheduleUnload()
+                    switch result {
+                    case .success(let heard) where editing:
+                        self.rewrite(selection, as: Lexicon.correct(heard, with: self.terms), in: target)
+                    case .success(let heard):
+                        let text = self.polish(heard, for: target)
+                        guard !text.isEmpty else { return }
+                        self.stats.add(text, duration)
+                        self.keep(text)
+                        self.deliver(text, to: target)
+                    case .failure(let error):
+                        self.status?.button?.toolTip = error.localizedDescription
+                    }
                 }
             }
         }
@@ -315,7 +334,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         guard let recorder else { return }
         if locked { cue("Funk") }
         recorder.stop()
-        recorder.deleteRecording()
         reset()
         scheduleUnload()
     }
@@ -325,8 +343,68 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         tap?.cancel()
         if pausedMedia == true { Media.toggle() }
         (timer, tap, recorder, pausedMedia) = (nil, nil, nil, nil)
-        (held, locked, recording) = (false, false, false)
+        (held, locked, editing, testing, recording, selection) = (false, false, false, false, false, "")
         hide()
+    }
+
+    /// Shows the input level for a few seconds without transcribing anything.
+    func testMicrophone() {
+        guard recorder == nil, !busy, mic else { return }
+        guard let audio = try? Recorder(device: input) else { flash("Mikrofon nicht verfügbar"); return }
+        audio.lost = { [weak self] in self?.cancel() }
+        (recorder, testing, meter.levels) = (audio, true, Meter.idle)
+        timer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { _ in self.meter.push(audio.level) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { if self.recorder === audio { self.cancel() } }
+    }
+
+    // MARK: Text
+
+    /// Everything between the model's words and the text that gets pasted.
+    func polish(_ heard: String, for app: NSRunningApplication?) -> String {
+        let text = format ? Format.lists(Format.corrections(heard)) : heard
+        let style = appStyles.first { $0.id == app?.bundleIdentifier }?.style ?? style
+        // Snippets come last and are inserted exactly as written.
+        return Format.expand(style.apply(Lexicon.correct(text, with: terms)), with: snippets)
+    }
+
+    func keep(_ text: String) {
+        last = text
+        if remember { history = Array(([Entry(text: text)] + history).prefix(30)) }
+    }
+
+    // MARK: Editing by voice
+
+    /// Reads the selection for an edit. Apps that do not report it are asked with ⌘C.
+    private func grabSelection() {
+        selection = Lexicon.selection() ?? ""
+        guard selection.isEmpty, canPaste, let target = NSWorkspace.shared.frontmostApplication, target != .current else { return }
+        let board = NSPasteboard.general
+        let saved = board.snapshot()
+        board.clearContents()
+        let change = board.changeCount
+        Keys.command(kVK_ANSI_C, to: target.processIdentifier)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            if board.changeCount != change, self.editing { self.selection = board.string(forType: .string) ?? "" }
+            board.restore(saved)
+        }
+    }
+
+    /// Lets the on-device model apply a spoken instruction, then asks before replacing anything.
+    private func rewrite(_ selection: String, as instruction: String, in target: NSRunningApplication?) {
+        guard !selection.isEmpty else { flash("Kein Text markiert"); return }
+        busy = true
+        show("Schreibe um …")
+        Task { @MainActor in
+            do {
+                let text = try await Rewrite.run(instruction, on: selection)
+                self.busy = false
+                self.hide()
+                self.review(text, of: selection, as: instruction, in: target)
+            } catch {
+                self.busy = false
+                self.flash(error.localizedDescription)
+            }
+        }
     }
 
     // MARK: Model memory

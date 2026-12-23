@@ -64,6 +64,30 @@ extension Talky {
         DispatchQueue.main.asyncAfter(deadline: .now() + (text == HUD.copied ? 0.8 : 2), execute: work)
     }
 
+    /// Asks before an edit replaces the selection. Return accepts, Escape cancels.
+    func review(_ text: String, of original: String, as instruction: String, in target: NSRunningApplication?) {
+        review?.close()
+        let view = Review(text: text, original: original, instruction: instruction) { [weak self] accepted in
+            self?.review?.close()
+            self?.review = nil
+            guard accepted, let self, let target else { return }
+            keep(text)
+            target.activate()
+            deliver(text, to: target)
+        }
+        let window = NSPanel(contentViewController: NSHostingController(rootView: view))
+        window.styleMask = [.titled, .fullSizeContentView]
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        window.center()
+        review = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
     func requestMicrophone() {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.refresh() } }
@@ -78,6 +102,10 @@ extension Talky {
 final class Meter: ObservableObject {
     static let idle = Array(repeating: CGFloat(3), count: 13)
     @Published var levels = idle
+    /// Adds a loudness in decibels as the newest bar.
+    func push(_ decibels: Float) {
+        levels = Array(levels.dropFirst()) + [max(3, min(23, CGFloat(decibels + 55) * 0.55))]
+    }
 }
 
 struct Wave: View {
@@ -101,7 +129,9 @@ struct HUD: View {
         let compact = app.recording || app.message == Self.copied
         HStack(spacing: 5) {
             if app.recording {
-                if app.locked { Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.mint) }
+                if app.editing || app.locked {
+                    Image(systemName: app.editing ? "wand.and.stars" : "lock.fill").font(.system(size: 8, weight: .bold)).foregroundStyle(.mint)
+                }
                 Wave(meter: app.meter)
             } else if compact {
                 Label("⌘V", systemImage: "checkmark").font(.system(size: 11, weight: .semibold))
@@ -151,8 +181,10 @@ struct Setting<Content: View>: View {
 }
 
 struct Keycap: View {
+    let key: String
+    init(_ key: String) { self.key = key }
     var body: some View {
-        Text("fn").font(.system(.body, design: .rounded).weight(.semibold))
+        Text(key).font(.system(.body, design: .rounded).weight(.semibold))
             .padding(.horizontal, 10).padding(.vertical, 4)
             .background(.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
     }
@@ -182,6 +214,8 @@ struct Preferences: View {
                 switch app.tab {
                 case .dictate: Dictation(app: app)
                 case .words: Words(app: app)
+                case .snippets: Snippets(app: app)
+                case .styles: Styles(app: app)
                 case .models: Library(app: app, downloads: app.downloads)
                 case .history: History(app: app)
                 case .general: General(app: app)
@@ -213,44 +247,71 @@ struct Dictation: View {
     @ObservedObject var app: Talky
     static let languages = [("Automatisch", ""), ("Deutsch", "de"), ("Englisch", "en"), ("Französisch", "fr"), ("Spanisch", "es"), ("Italienisch", "it")]
     var state: String {
-        !app.mic ? "Mikrofon erlauben" : app.locked ? "Freihändig – Fn drücken zum Beenden"
-            : app.recording ? "Ich höre zu …" : app.busy ? "Transkribiere …" : "Bereit zum Diktieren"
+        !app.mic ? "Mikrofon erlauben" : app.testing ? "Mikrofontest – sag etwas" : app.editing ? "Was soll ich ändern?"
+            : app.locked ? "Freihändig – Fn drücken zum Beenden" : app.recording ? "Ich höre zu …" : app.busy ? "Einen Moment …" : "Bereit zum Diktieren"
+    }
+    var hint: String {
+        !app.mic ? "Zum Freigeben auf das Mikrofon klicken." : app.recording ? "Esc verwirft die Aufnahme."
+            : "Fn halten und sprechen – oder zweimal tippen und frei sprechen."
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            hero
-            Surface {
-                Setting("Halten zum Diktieren", "keyboard", .indigo) { Keycap() }
-                Divider()
-                Setting("Doppelt tippen für freihändig", "lock.fill", .pink) {
-                    HStack(spacing: 4) { Keycap(); Keycap() }
-                }
-                Divider()
-                Setting("Mini-Overlay", "waveform", .teal) {
-                    Toggle("Mini-Overlay", isOn: $app.overlay).onChange(of: app.overlay) { _, enabled in if !enabled { app.hide() } }
-                }
-            }
-            Surface {
-                Setting("Sprache", "globe", .blue) {
-                    Picker("Sprache", selection: $app.language) {
-                        ForEach(Self.languages, id: \.1) { Text($0.0).tag($0.1) }
-                    }.fixedSize()
-                }
-                Divider()
-                Button { app.tab = .models } label: {
-                    Setting("Sprachmodell", "cpu", .purple) {
-                        Text(Model.catalog.first { $0.file == app.model }?.name ?? "Modell wählen").foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                if Model.canClean(app.model) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                hero
+                if !app.canPaste { paste }
+                Surface {
+                    Setting("Halten zum Diktieren", "keyboard", .indigo) { Keycap("fn") }
                     Divider()
-                    Setting("Füllwörter entfernen", "wand.and.stars", .orange) { Toggle("Füllwörter entfernen", isOn: $app.clean) }
+                    Setting("Doppelt tippen für freihändig", "lock.fill", .pink) {
+                        HStack(spacing: 4) { Keycap("fn"); Keycap("fn") }
+                    }
+                    Divider()
+                    Setting("Markierten Text per Sprache ändern", "wand.and.stars", .purple) {
+                        if let problem = Rewrite.problem {
+                            Text(problem).font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            HStack(spacing: 4) { Keycap("⌃"); Keycap("fn") }
+                        }
+                    }
                 }
-            }
-            paste
-        }.padding(.horizontal, 24)
+                Surface {
+                    Setting("Mikrofon", "mic.fill", .red) {
+                        Button("Testen") { app.testMicrophone() }.disabled(app.recording || app.busy || app.testing || !app.mic)
+                        Picker("Mikrofon", selection: $app.input) {
+                            Text("Systemstandard").tag("")
+                            ForEach(devices, id: \.0) { Text($0.1).tag($0.0) }
+                        }
+                        .fixedSize()
+                        .onChange(of: app.input) { _, id in app.inputName = devices.first { $0.0 == id }?.1 ?? "" }
+                    }
+                    Divider()
+                    Setting("Sprache", "globe", .blue) {
+                        Picker("Sprache", selection: $app.language) {
+                            ForEach(Self.languages, id: \.1) { Text($0.0).tag($0.1) }
+                        }.fixedSize()
+                    }
+                    Divider()
+                    Button { app.tab = .models } label: {
+                        Setting("Sprachmodell", "cpu", .teal) {
+                            Text(Model.catalog.first { $0.file == app.model }?.name ?? "Modell wählen").foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.tertiary)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if Model.canClean(app.model) {
+                        Divider()
+                        Setting("Füllwörter entfernen", "wand.and.rays", .orange) { Toggle("Füllwörter entfernen", isOn: $app.clean) }
+                    }
+                }
+            }.padding(.horizontal, 24).padding(.bottom, 20)
+        }
+    }
+
+    /// Connected microphones, plus the chosen one while it is unplugged.
+    var devices: [(String, String)] {
+        let connected = Recorder.devices.map { ($0.uniqueID, $0.localizedName) }
+        let missing = app.input.isEmpty || connected.contains { $0.0 == app.input }
+        return connected + (missing ? [] : [(app.input, "\(app.inputName) – nicht verbunden")])
     }
 
     var hero: some View {
@@ -263,15 +324,14 @@ struct Dictation: View {
                     .frame(width: 48, height: 48).background(Color.indigo.gradient, in: Circle())
                     .shadow(color: .indigo.opacity(0.25), radius: 6, y: 3)
             }
-            .buttonStyle(.plain).disabled(app.busy)
+            .buttonStyle(.plain).disabled(app.busy || app.testing)
             .help(app.recording ? "Aufnahme beenden" : "Aufnahme starten")
             VStack(alignment: .leading, spacing: 5) {
                 Text(state).font(.headline)
-                Text(app.mic ? app.recording ? "Esc verwirft die Aufnahme." : "Fn halten und sprechen – oder zweimal tippen und frei sprechen." : "Zum Freigeben auf das Mikrofon klicken.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(hint).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            if app.recording { Wave(meter: app.meter) }
+            if app.recording || app.testing { Wave(meter: app.meter) }
         }
         .padding(16)
         .background(LinearGradient(colors: [.indigo.opacity(0.17), .cyan.opacity(0.09)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
@@ -279,20 +339,163 @@ struct Dictation: View {
 
     var paste: some View {
         HStack(spacing: 10) {
-            Image(systemName: app.canPaste ? "checkmark.circle.fill" : "text.cursor")
-                .font(.title2).foregroundStyle(app.canPaste ? .green : .indigo)
+            Image(systemName: "text.cursor").font(.title2).foregroundStyle(.indigo)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Automatisches Einfügen").font(.headline)
-                Text(app.canPaste ? "Der Text landet direkt im aktiven Textfeld." : "macOS muss das Senden von Tasteneingaben erlauben. Talky sendet nur ⌘V.")
+                Text("macOS muss das Senden von Tasteneingaben erlauben. Bis dahin liegt jedes Diktat in der Zwischenablage.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Spacer()
-            if !app.canPaste {
-                Button("Aktivieren") { app.enablePaste() }
-                    .buttonStyle(.borderedProminent).controlSize(.regular).tint(.indigo)
-            }
+            Button("Aktivieren") { app.enablePaste() }
+                .buttonStyle(.borderedProminent).controlSize(.regular).tint(.indigo)
         }
         .padding(12).background(.indigo.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+    }
+}
+
+struct Snippets: View {
+    @ObservedObject var app: Talky
+    @State private var trigger = ""
+    @State private var text = ""
+    @State private var edited: UUID?
+    var ready: Bool { !Format.keys(trigger).isEmpty && !text.isEmpty }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Sag den Auslöser, und Talky schreibt den Text dazu – etwa „meine Signatur“ für deine Grußformel.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                TextField("Auslöser, zum Beispiel: meine Signatur", text: $trigger).textFieldStyle(.roundedBorder)
+                TextEditor(text: $text).font(.body).frame(height: 72).scrollContentBackground(.hidden).padding(6)
+                    .background(.background, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(.primary.opacity(0.15), lineWidth: 0.7))
+                HStack {
+                    Spacer()
+                    if edited != nil { Button("Abbrechen", action: clear) }
+                    Button(edited == nil ? "Hinzufügen" : "Sichern", action: save).buttonStyle(.borderedProminent).tint(.indigo).disabled(!ready)
+                }
+            }.controlSize(.regular)
+            if app.snippets.isEmpty {
+                ContentUnavailableView("Noch keine Textbausteine", systemImage: "text.badge.plus", description: Text("Für Grußformeln, Adressen und alles, was du oft diktierst."))
+            } else {
+                ScrollView {
+                    Surface {
+                        ForEach(app.snippets) { snippet in
+                            if snippet.id != app.snippets.first?.id { Divider() }
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(snippet.trigger).fontWeight(.medium)
+                                    Text(snippet.text).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer()
+                                Button { (trigger, text, edited) = (snippet.trigger, snippet.text, snippet.id) } label: { Image(systemName: "pencil") }.help("Bearbeiten")
+                                Button { app.snippets.removeAll { $0.id == snippet.id } } label: { Image(systemName: "trash") }.help("Löschen")
+                            }.buttonStyle(.borderless).padding(.vertical, 9)
+                        }
+                    }.padding(.bottom, 20)
+                }
+            }
+        }.padding(.horizontal, 24)
+    }
+
+    func save() {
+        let snippet = Snippet(id: edited ?? UUID(), trigger: trigger.trimmingCharacters(in: .whitespacesAndNewlines), text: text)
+        if let index = app.snippets.firstIndex(where: { $0.id == snippet.id }) { app.snippets[index] = snippet } else { app.snippets.insert(snippet, at: 0) }
+        clear()
+    }
+
+    func clear() { (trigger, text, edited) = ("", "", nil) }
+}
+
+struct Styles: View {
+    @ObservedObject var app: Talky
+    /// Open apps that have no style of their own yet.
+    var candidates: [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0 != .current && $0.bundleIdentifier != nil }
+            .filter { running in !app.appStyles.contains { $0.id == running.bundleIdentifier } }
+            .sorted { ($0.localizedName ?? "") < ($1.localizedName ?? "") }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Surface {
+                    Setting("Standardstil", "textformat", .indigo) { picker($app.style) }
+                    Divider()
+                    Setting("Listen und Korrekturen erkennen", "list.number", .teal) { Toggle("Listen und Korrekturen", isOn: $app.format) }
+                }
+                Text("\(app.style.name): \(app.style.hint)\nListen und Korrekturen: „Erstens …, zweitens …“ wird zur nummerierten Liste, „Dienstag, nein, Mittwoch“ zu „Mittwoch“, und „streich das“ löscht den letzten Satz.")
+                    .font(.caption).foregroundStyle(.secondary).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Text("Eigener Stil je App").font(.headline)
+                    Spacer()
+                    Menu("App hinzufügen") {
+                        ForEach(candidates, id: \.processIdentifier) { running in
+                            Button(running.localizedName ?? running.bundleIdentifier!) {
+                                app.appStyles.append(AppStyle(id: running.bundleIdentifier!, name: running.localizedName ?? running.bundleIdentifier!, style: .casual))
+                            }
+                        }
+                    }.fixedSize().disabled(candidates.isEmpty)
+                }.padding(.top, 4)
+                if app.appStyles.isEmpty {
+                    Text("Zum Beispiel locker im Chat und förmlich in Mail. Öffne die App und füge sie hier hinzu.").font(.caption).foregroundStyle(.secondary)
+                } else {
+                    Surface {
+                        ForEach($app.appStyles) { $entry in
+                            if entry.id != app.appStyles.first?.id { Divider() }
+                            HStack(spacing: 10) {
+                                icon(entry.id)
+                                Text(entry.name).fontWeight(.medium)
+                                Spacer()
+                                picker($entry.style)
+                                Button { app.appStyles.removeAll { $0.id == entry.id } } label: { Image(systemName: "trash") }
+                                    .buttonStyle(.borderless).help("Entfernen")
+                            }.frame(minHeight: 46)
+                        }
+                    }
+                }
+            }.padding(.horizontal, 24).padding(.bottom, 20)
+        }
+    }
+
+    func picker(_ style: Binding<Style>) -> some View {
+        Picker("Stil", selection: style) {
+            ForEach(Style.allCases) { Text($0.name).tag($0) }
+        }.labelsHidden().fixedSize()
+    }
+
+    @ViewBuilder func icon(_ bundle: String) -> some View {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 24, height: 24)
+        } else {
+            Image(systemName: "app.dashed").font(.title3).frame(width: 24, height: 24).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Shows an edit before anything is replaced.
+struct Review: View {
+    let text, original, instruction: String
+    let done: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label(instruction, systemImage: "wand.and.stars").font(.headline).lineLimit(2)
+            ScrollView {
+                Text(text).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+            .frame(height: 170)
+            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(.primary.opacity(0.08), lineWidth: 0.7))
+            Text("Vorher: " + original).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button("Abbrechen") { done(false) }.keyboardShortcut(.cancelAction)
+                Button("Ersetzen") { done(true) }.keyboardShortcut(.defaultAction)
+            }.controlSize(.large)
+        }
+        .padding(20).padding(.top, 8).frame(width: 460)
     }
 }
 
@@ -443,6 +646,10 @@ struct General: View {
                 }
                 Divider()
                 Setting("Töne beim freihändigen Diktieren", "speaker.wave.2.fill", .pink) { Toggle("Töne", isOn: $app.sounds) }
+                Divider()
+                Setting("Mini-Overlay beim Aufnehmen", "waveform", .teal) {
+                    Toggle("Mini-Overlay", isOn: $app.overlay).onChange(of: app.overlay) { _, enabled in if !enabled { app.hide() } }
+                }
             }
             Surface {
                 Setting("Zwischenablage wiederherstellen", "doc.on.clipboard", .blue) { Toggle("Zwischenablage wiederherstellen", isOn: $app.restore) }

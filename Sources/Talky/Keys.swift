@@ -15,6 +15,16 @@ enum Keys {
 
     static func down(_ key: CGKeyCode) -> Bool { CGEventSource.keyState(.hidSystemState, key: key) }
 
+    /// Sends ⌘ with a key to one app.
+    static func command(_ key: Int, to pid: pid_t) {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        for keyDown in [true, false] {
+            let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(key), keyDown: keyDown)
+            event?.flags = .maskCommand
+            event?.postToPid(pid)
+        }
+    }
+
     /// Reports every Fn press and release, and Escape presses. Polling needs no extra permission.
     static func watch(fn: @escaping (Bool) -> Void, escape: @escaping () -> Void) -> Timer {
         var (wasFn, wasEscape) = (fnDown(), false)
@@ -32,6 +42,7 @@ enum Keys {
 extension Talky {
     /// Hold Fn to dictate and release to finish. Tap Fn twice to keep
     /// recording hands-free until the next press. A single tap is discarded.
+    /// With Control held, the speech is an instruction for the selected text.
     func press(_ down: Bool) {
         if down {
             if let tap {
@@ -44,7 +55,7 @@ extension Talky {
             } else if !busy {
                 held = true
                 pressed = Date()
-                start()
+                start(editing: NSEvent.modifierFlags.contains(.control))
             }
         } else if held {
             held = false
@@ -86,25 +97,19 @@ extension Talky {
         }
     }
 
-    // Wait for the pasteboard and for any physically held modifiers to clear.
-    // Never replay a paste into a new app or after another copy.
+    // Wait for the target to be in front and for held modifiers to clear.
+    // Never paste into another app or after another copy.
     private func paste(into target: NSRunningApplication, change: Int, attempts: Int, done: @escaping () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            guard change == NSPasteboard.general.changeCount, !self.recording, !self.busy,
-                  target.isActive, !target.isTerminated,
-                  target.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            guard change == NSPasteboard.general.changeCount, !self.recording, !self.busy, !target.isTerminated,
                   !IsSecureEventInputEnabled(), CGPreflightPostEventAccess()
             else { return }
-            if Keys.fnDown() || !NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+            let front = target.isActive && target.processIdentifier == NSWorkspace.shared.frontmostApplication?.processIdentifier
+            if !front || Keys.fnDown() || !NSEvent.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
                 if attempts > 0 { self.paste(into: target, change: change, attempts: attempts - 1, done: done) }
                 return
             }
-            let source = CGEventSource(stateID: .combinedSessionState)
-            for keyDown in [true, false] {
-                let event = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: keyDown)
-                event?.flags = .maskCommand
-                event?.postToPid(target.processIdentifier)
-            }
+            Keys.command(kVK_ANSI_V, to: target.processIdentifier)
             done()
         }
     }
