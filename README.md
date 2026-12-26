@@ -18,7 +18,7 @@ The public build is ad hoc signed. The installer is unsigned and the packages ar
 
 1. Open **Talky → Modelle**. Download a model and check the **Aktiv** label. Cohere Transcribe 2 Nano needs about 528 MB. The full model uses about 2.35 GB. Existing compatible T3 models are discovered automatically.
 2. Under **Diktieren**, grant microphone access. Set the Globe key action to **Do Nothing** in macOS Keyboard settings if Fn opens another feature.
-3. For automatic insertion, click **Aktivieren**. macOS controls permission to send keystrokes to other apps. This permission can allow more than paste. Talky uses it to send ⌘V, to press play/pause if **Medien beim Diktieren pausieren** is on, to read the selection for editing by voice, and to read the text field it pasted into if **Wörter aus Korrekturen vorschlagen** is on. Restart Talky if macOS still reports access as unavailable after approval.
+3. For automatic insertion, click **Aktivieren**. macOS controls permission to send keystrokes to other apps. This permission can allow more than paste. Talky uses it to send ⌘V, to press play/pause if **Medien beim Diktieren pausieren** is on, and to read the text field it pasted into if **Wörter aus Korrekturen vorschlagen** is on. Restart Talky if macOS still reports access as unavailable after approval.
 4. Focus an editable field, hold Fn and speak. For longer dictation, tap Fn twice and press it again when done. If the destination changed or paste is unavailable, the text is on the clipboard. Talky cannot confirm that another app accepted the paste. Use **Verlauf** to recover a saved transcript.
 
 ## Dictionary and learning
@@ -32,12 +32,6 @@ With **Wörter aus Korrekturen vorschlagen** on, Talky watches the field it past
 - **Textbausteine** maps a spoken trigger to saved text, which may span several lines. Say the trigger alone or inside a sentence. Triggers match whole words, ignoring case and punctuation, and the longest trigger wins. They are matched after the dictionary has corrected the dictation, and the inserted text is never scanned again, so one snippet cannot set off another. Snippets are plain text and are never run.
 - **Stil** sets a default style and a different one per app: as spoken, formal, casual or all lowercase. The style follows the app the text is pasted into, identified by its bundle ID. Talky does not look at window contents for this.
 - **Listen und Korrekturen erkennen** is off by default. When on, "erstens …, zweitens …" or "number one …, number two …" becomes a numbered list, "Dienstag, nein, Mittwoch" becomes "Mittwoch", and "streich das" or "scratch that" removes the last sentence. The rules are fixed, local and deliberately cautious, so some corrections stay as spoken. Leave it off for literal dictation.
-
-## Editing by voice
-
-Select text, hold **Control and Fn**, and say what to change, for example "kürze das" or "make this more formal". Talky shows the result and replaces the selection only after you press Return. Escape cancels. The menu bar has the same command.
-
-This needs the Gemma 4 E2B model, a 2.8 GB download under **Modelle**. Your dictation model writes down the command, then Gemma rewrites the text, in about a second on a recent Mac. Gemma runs in a bundled llama.cpp helper that starts for this one answer and exits, so it leaves memory right away, and the dictation model makes room for it first: only one model is in memory at a time. Nothing leaves the Mac. Without the model, the shortcut opens the model list and regular dictation is unaffected. The window shows the command as Talky understood it. An answer that only repeats the command, or in which the model talks about itself, is discarded with a short notice. The selection is read through the same macOS permission as automatic insertion, with ⌘C as a fallback that restores the clipboard afterwards. Check the result before you accept it: a small model can drop or invent details.
 
 ## Windows and Linux
 
@@ -70,7 +64,7 @@ Known limits:
 - The key is read, not captured, so the app in front sees it too. The offered keys do nothing on their own. On German keyboards Right Alt is Alt Gr.
 - Only clipboard text is put back. A copied image or file is replaced by the dictation.
 - The runtime uses a Vulkan GPU when the system has a working driver and the CPU otherwise. Windows needs the Microsoft Visual C++ 2015–2022 runtime, which most systems have. The Linux build is made on Ubuntu 24.04 and needs a glibc at least that new, plus ALSA.
-- Not in this edition: the settings window, level meter and sounds, microphone choice and sensitivity (the system default is used), per-app styles, suggestions from corrections, near-miss dictionary matches, editing by voice, media pause, start at login and update notices. Whisper models do not receive the dictionary as a word list.
+- Not in this edition: the settings window, level meter and sounds, microphone choice and sensitivity (the system default is used), per-app styles, suggestions from corrections, near-miss dictionary matches, media pause, start at login and update notices. Whisper models do not receive the dictionary as a word list.
 - The packages are unsigned. Windows SmartScreen may ask before the first start.
 - The `licenses` folder in each package holds the notices of the speech runtime and of every Rust crate built into the app.
 

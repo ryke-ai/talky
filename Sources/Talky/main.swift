@@ -95,10 +95,6 @@ if arguments.contains("--smoke-test") {
     checkKeys()
     checkLexicon()
     checkFormat()
-    precondition(Editor.tidy("Here is the text:\n\n**Hallo** Welt") == "Hallo Welt")
-    precondition(!Editor.plausible("Kürzer machen", command: "Kürzer machen.", text: "baue ein modell ein"))
-    precondition(!Editor.plausible("I'm sorry, but I don't have the tools.", command: "Korrigiere das", text: "Wie ist das Wetter?"))
-    precondition(Editor.plausible("Wie ist das Wetter?", command: "Korrigiere das", text: "Wie ist der Wetter?"))
     try Speech().check(transcribe_init_backends_default())
     print("Catalog, Fn state, dictionary, formatting and native backend OK")
 } else if arguments.count == 4, arguments[1] == "--self-test" {
@@ -122,16 +118,9 @@ if arguments.contains("--smoke-test") {
     test.applicationWillTerminate(Notification(name: NSApplication.willTerminateNotification))
     precondition(!test.speech.isLoaded)
     print("Shutdown released model")
-} else if arguments.count == 4, arguments[1] == "--edit-test" {
-    // Applies the command spoken in a sound file to a text, with the dictation and editing models.
-    let start = Date()
-    let command = try Speech().decode(Speech.samples(of: URL(fileURLWithPath: arguments[2])), model: pref("model", Model.primary))
-    print("[\(command)]")
-    print((try? Editor.rewrite(arguments[3], command: command)) ?? "–")
-    print(String(format: "%.1f s", -start.timeIntervalSinceNow))
 } else if arguments.contains("--check-access") {
     // Run through `open` so macOS attributes the check to Talky itself.
-    print("paste \(CGPreflightPostEventAccess()), read \(AXIsProcessTrusted()), audible \(Media.audible()), editor \(Model.editor?.name ?? "none")")
+    print("paste \(CGPreflightPostEventAccess()), read \(AXIsProcessTrusted()), audible \(Media.audible())")
     // Two seconds from the chosen microphone, to prove that capture works.
     let recorder = try Recorder(device: pref("input", ""), gain: pref("gain", 0.0))
     RunLoop.main.run(until: Date(timeIntervalSinceNow: 2))

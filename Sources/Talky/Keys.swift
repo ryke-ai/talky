@@ -42,7 +42,6 @@ enum Keys {
 extension Talky {
     /// Hold Fn to dictate and release to finish. Tap Fn twice to keep
     /// recording hands-free until the next press. A single tap is discarded.
-    /// With Control held, the speech is an instruction for the selected text.
     func press(_ down: Bool) {
         if down {
             if let tap {
@@ -55,7 +54,7 @@ extension Talky {
             } else if !busy {
                 held = true
                 pressed = Date()
-                start(editing: NSEvent.modifierFlags.contains(.control))
+                start()
             }
         } else if held {
             held = false

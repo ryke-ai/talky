@@ -79,33 +79,6 @@ extension Talky {
         DispatchQueue.main.asyncAfter(deadline: .now() + (text == HUD.copied ? 0.8 : 2), execute: work)
     }
 
-    /// Asks before an edit replaces the selection. Return accepts, Escape cancels.
-    func review(_ text: String, of original: String, for command: String, in target: NSRunningApplication?) {
-        review?.close()
-        let view = Review(text: text, original: original, command: command) { [weak self] accepted in
-            self?.review?.close()
-            self?.review = nil
-            guard accepted, let self, let target else { return }
-            keep(text)
-            target.activate()
-            deliver(text, to: target)
-        }
-        let content = NSHostingController(rootView: view)
-        let window = NSPanel(contentRect: .zero, styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
-        window.contentViewController = content
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.isMovableByWindowBackground = true
-        window.isReleasedWhenClosed = false
-        window.level = .floating
-        // Sized before centering, or the hidden title bar pushes the buttons out of the window.
-        window.setContentSize(content.view.fittingSize)
-        window.center()
-        review = window
-        NSApp.activate(ignoringOtherApps: true)
-        window.makeKeyAndOrderFront(nil)
-    }
-
     func requestMicrophone() {
         if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
             AVCaptureDevice.requestAccess(for: .audio) { _ in DispatchQueue.main.async { self.refresh() } }
@@ -149,8 +122,8 @@ struct HUD: View {
         let compact = app.recording || app.message == Self.copied
         HStack(spacing: 5) {
             if app.recording {
-                if app.editing || app.locked {
-                    Image(systemName: app.editing ? "wand.and.stars" : "lock.fill").font(.system(size: 8, weight: .bold)).opacity(0.6)
+                if app.locked {
+                    Image(systemName: "lock.fill").font(.system(size: 8, weight: .bold)).opacity(0.6)
                 }
                 Wave(meter: app.meter)
             } else if compact {
@@ -247,7 +220,7 @@ struct Dictation: View {
     @ObservedObject var app: Talky
     static let languages = [("Automatisch", ""), ("Deutsch", "de"), ("Englisch", "en"), ("Französisch", "fr"), ("Spanisch", "es"), ("Italienisch", "it")]
     var state: String {
-        !app.mic ? "Mikrofon erlauben" : app.testing ? "Mikrofontest – sag etwas" : app.editing ? "Was soll ich ändern?"
+        !app.mic ? "Mikrofon erlauben" : app.testing ? "Mikrofontest – sag etwas"
             : app.locked ? "Freihändig" : app.recording ? "Ich höre zu …" : app.busy ? "Einen Moment …" : "Bereit zum Diktieren"
     }
     var hint: String {
@@ -271,13 +244,6 @@ struct Dictation: View {
             Section("Tastenkürzel") {
                 LabeledContent("Halten zum Diktieren") { Keycaps("fn") }
                 LabeledContent("Zweimal tippen für freihändig") { Keycaps("fn", "fn") }
-                LabeledContent("Markierten Text per Sprache ändern") {
-                    if Model.editor == nil {
-                        Button("Modell laden …") { app.tab = .models }
-                    } else {
-                        Keycaps("⌃", "fn")
-                    }
-                }
             }
             Section("Mikrofon") {
                 Picker(selection: $app.input) {
@@ -475,39 +441,6 @@ struct Styles: View {
     }
 }
 
-/// Shows an edit before anything is replaced.
-struct Review: View {
-    let text, original, command: String
-    let done: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Label("Vorschlag", systemImage: "wand.and.stars").font(.headline)
-                // What Talky understood, so a misheard command is obvious.
-                Text("„\(command)“").font(.callout).foregroundStyle(.secondary).lineLimit(1)
-            }
-            ScrollView {
-                Text(text).textSelection(.enabled).lineSpacing(3).frame(maxWidth: .infinity, alignment: .leading).padding(12)
-            }
-            // As tall as the text, scrolling beyond the limit.
-            .frame(maxHeight: 240).fixedSize(horizontal: false, vertical: true)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 10))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Vorher").fontWeight(.semibold)
-                Text(original).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-            }
-            .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Abbrechen") { done(false) }.keyboardShortcut(.cancelAction)
-                Button("Ersetzen") { done(true) }.keyboardShortcut(.defaultAction)
-            }.controlSize(.large).padding(.top, 4)
-        }
-        .padding([.horizontal, .bottom], 20).frame(width: 460)
-    }
-}
-
 struct Library: View {
     @ObservedObject var app: Talky
     @ObservedObject var downloads: Downloads
@@ -516,7 +449,7 @@ struct Library: View {
     var body: some View {
         Form {
             Section {
-                ForEach(Model.catalog.filter { $0.edits != true }, content: row)
+                ForEach(Model.catalog, content: row)
                 if !downloads.error.isEmpty {
                     Label(downloads.error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
                 }
@@ -526,13 +459,6 @@ struct Library: View {
                 }
             } footer: {
                 Text("Downloads von Hugging Face · handy-computer")
-            }
-            Section {
-                ForEach(Model.catalog.filter { $0.edits == true }, content: row)
-            } header: {
-                Text("Markierten Text ändern")
-            } footer: {
-                Text("Wird nur für die Änderung geladen und danach sofort entladen.")
             }
             Section("Arbeitsspeicher") {
                 Picker("Automatisch entladen", selection: $app.timeout) {
@@ -549,9 +475,7 @@ struct Library: View {
 
     func row(_ item: Model) -> some View {
         LabeledContent {
-            if item.edits == true, item.location != nil {
-                Label("Bereit", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-            } else if item.file == app.model, app.choices.contains(item.file) {
+            if item.file == app.model, app.choices.contains(item.file) {
                 Label("Aktiv", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             } else if app.choices.contains(item.file) {
                 Button("Auswählen") { app.model = item.file; app.unload() }.disabled(occupied)

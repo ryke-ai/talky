@@ -9,29 +9,15 @@ if [[ ! -f "$archive" ]]; then
     mv "$archive.tmp" "$archive"
 fi
 echo "$digest  $archive" | shasum -a 256 -c -
-# llama.cpp runs the language model that rewrites selected text, as a helper process.
-llama=b13665
-editor=.build.noindex/llama-$llama.tgz
-if [[ ! -f "$editor" ]]; then
-    curl -fsSL --retry 3 "https://github.com/ggml-org/llama.cpp/releases/download/$llama/llama-$llama-bin-macos-arm64.tar.gz" -o "$editor.tmp"
-    mv "$editor.tmp" "$editor"
-fi
-echo "14bbc8c4fb70ce519b6c3b6483284b8b55bf2faafe376ef278155960573b4fb7  $editor" | shasum -a 256 -c -
 app=.build.noindex/Talky.app
 dest="$app/Contents"
 lib=.build.noindex/vendor/package
 rm -rf "$app" .build.noindex/vendor
-mkdir -p .build.noindex/vendor "$dest"/{MacOS,Frameworks,Resources,Helpers}
+mkdir -p .build.noindex/vendor "$dest"/{MacOS,Frameworks,Resources}
 tar -xzf "$archive" -C .build.noindex/vendor
-tar -xzf "$editor" -C .build.noindex/vendor
-# Only what llama-cli loads, under the names it asks for.
-for item in llama-cli libllama-cli-impl.dylib libllama-server-impl.dylib lib{mtmd,llama-common,llama,ggml,ggml-cpu,ggml-blas,ggml-metal,ggml-rpc,ggml-base}.1.dylib; do
-    cp -L ".build.noindex/vendor/llama-$llama/$item" "$dest/Helpers/"
-done
 grep -q bbf5386cbd965136 "$lib/contract.json"
 cp "$lib"/*.dylib "$dest/Frameworks/"
 cp -R "$lib/licenses" "$dest/Resources/"
-cp ".build.noindex/vendor/llama-$llama/LICENSE" "$dest/Resources/licenses/LICENSE.llama"
 cp Resources/Models.json "$dest/Resources/"
 cp Resources/Info.plist "$dest/"
 swift tools/icon.swift
@@ -44,7 +30,7 @@ flags=()
 if [[ "$identity" == "Developer ID Application:"* ]]; then
     flags+=(--options runtime --timestamp)
 fi
-for item in "$dest"/Frameworks/*.dylib "$dest"/Helpers/*.dylib "$dest/Helpers/llama-cli" "$app"; do
+for item in "$dest"/Frameworks/*.dylib "$app"; do
     codesign --force --sign "$identity" ${flags[@]+"${flags[@]}"} "$item"
 done
 codesign --verify --deep --strict "$app"

@@ -80,10 +80,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @Published var recording = false { didSet { update() } }
     @Published var busy = false { didSet { update() } }
     @Published var locked = false
-    /// The recording is an instruction for `selection`, not a dictation.
-    @Published var editing = false
     @Published var testing = false
-    var selection = ""
     @Published var loaded = false
     @Published var mic = false
     @Published var canPaste = false
@@ -114,7 +111,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     var status: NSStatusItem?
     var window: NSWindow?
     var panel: NSPanel?
-    var review: NSWindow?
     var recorder: Recorder?
     var timer: Timer?
     var dismissal: DispatchWorkItem?
@@ -176,7 +172,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         let menu = NSMenu()
         let entries: [NSMenuItem] = [
             toggleItem,
-            item("Markierten Text ändern", #selector(edit), "wand.and.stars"),
             .separator(),
             item("Letztes Diktat einfügen", #selector(pasteLast), "text.insert"),
             item("Letztes Diktat kopieren", #selector(copyLast), "doc.on.doc"),
@@ -243,11 +238,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     @objc func toggle() {
         if recording { stop() } else { start(); locked = recording }
     }
-    @objc func edit() {
-        guard !recording else { return }
-        start(editing: true)
-        locked = recording
-    }
 
     @discardableResult func copy(_ text: String, transient: Bool = false) -> Bool {
         let board = NSPasteboard.general
@@ -266,22 +256,18 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
 
     // MARK: Recording
 
-    func start(editing: Bool = false) {
+    func start() {
         if testing { cancel() }
         guard !busy, recorder == nil else { return }
         guard mic else { settings(); return }
         guard Model.installed.contains(model) else { tab = .models; settings(); return }
-        // Editing needs a model that follows instructions. Offer the download if it is missing.
-        if editing, Model.editor == nil { tab = .models; settings(); return }
         idle?.cancel()
         finishLearning()
         do {
             let audio = try Recorder(device: input, gain: gain)
             audio.lost = { [weak self] in self?.stop() }
             recorder = audio
-            self.editing = editing
             recording = true
-            if editing { grabSelection() }
             meter.levels = Meter.idle
             show("")
             timer = Timer.scheduledTimer(withTimeInterval: 0.06, repeats: true) { _ in
@@ -307,41 +293,30 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
 
     func stop() {
         guard let audio = recorder else { return }
-        let (duration, editing, selection) = (audio.duration, editing, selection)
+        let duration = audio.duration
         if locked { cue("Pop") }
         reset()
         guard duration > 0.25 else { audio.stop(); scheduleUnload(); return }
         // Hands-free recordings may outlive an app switch, so paste where the user is now.
         let target = NSWorkspace.shared.frontmostApplication
-        if editing, selection.isEmpty { audio.stop(); flash("Kein Text markiert"); scheduleUnload(); return }
         busy = true
-        if editing { show("Schreibe um …") }
         let (name, language, clean, vocabulary) = (model, language, clean && Model.canClean(model), Model.takesWords(model) ? terms.map(\.word) : [])
         audio.stop { samples in
             self.queue.async {
-                let result = Result {
-                    let heard = try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary)
-                    guard editing else { return (heard, "") }
-                    // One model in memory at a time: the dictation model makes room for the editor.
-                    self.speech.unload()
-                    return (try Editor.rewrite(selection, command: heard), heard)
-                }
+                let result = Result { try self.speech.decode(samples, model: name, language: language, clean: clean, vocabulary: vocabulary) }
                 RunLoop.main.perform {
                     self.busy = false
                     self.ended = Date()
                     self.scheduleUnload()
                     switch result {
-                    case .success(let (text, command)) where editing:
-                        self.hide()
-                        self.review(text, of: selection, for: command, in: target)
-                    case .success(let (heard, _)):
+                    case .success(let heard):
                         let text = self.polish(heard, for: target)
                         guard !text.isEmpty else { return }
                         self.stats.add(text, duration)
                         self.keep(text)
                         self.deliver(text, to: target)
                     case .failure(let error):
-                        if editing { self.flash(error.localizedDescription) } else { self.hide() }
+                        self.hide()
                         self.status?.button?.toolTip = error.localizedDescription
                     }
                 }
@@ -363,7 +338,7 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
         tap?.cancel()
         if pausedMedia == true { Media.toggle() }
         (timer, tap, recorder, pausedMedia) = (nil, nil, nil, nil)
-        (held, locked, editing, testing, recording, selection) = (false, false, false, false, false, "")
+        (held, locked, testing, recording) = (false, false, false, false)
         hide()
     }
 
@@ -390,23 +365,6 @@ final class Talky: NSObject, NSApplicationDelegate, ObservableObject {
     func keep(_ text: String) {
         last = text
         if remember { history = Array(([Entry(text: text)] + history).prefix(30)) }
-    }
-
-    // MARK: Editing by voice
-
-    /// Reads the selection for an edit. Apps that do not report it are asked with ⌘C.
-    private func grabSelection() {
-        selection = Lexicon.selection() ?? ""
-        guard selection.isEmpty, canPaste, let target = NSWorkspace.shared.frontmostApplication, target != .current else { return }
-        let board = NSPasteboard.general
-        let saved = board.snapshot()
-        board.clearContents()
-        let change = board.changeCount
-        Keys.command(kVK_ANSI_C, to: target.processIdentifier)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-            if board.changeCount != change, self.editing { self.selection = board.string(forType: .string) ?? "" }
-            board.restore(saved)
-        }
     }
 
     // MARK: Model memory

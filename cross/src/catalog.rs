@@ -11,16 +11,12 @@ pub struct Model {
     pub digest: String,
     pub size: u64,
     pub url: String,
-    /// Set on the Mac app's editing model, which cannot transcribe.
-    #[serde(default)]
-    pub edits: bool,
 }
 
 pub const PRIMARY: &str = "cohere-transcribe-2.0-Q8_0.gguf";
 
 pub fn catalog() -> Vec<Model> {
-    let all: Vec<Model> = serde_json::from_str(include_str!("../../Resources/Models.json")).expect("Models.json");
-    all.into_iter().filter(|model| !model.edits).collect()
+    serde_json::from_str(include_str!("../../Resources/Models.json")).expect("Models.json")
 }
 
 pub fn folder() -> PathBuf {
